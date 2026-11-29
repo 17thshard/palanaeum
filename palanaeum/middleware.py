@@ -40,9 +40,17 @@ class GlobalRequestKeeper:
         self.get_response = get_response
 
     def __call__(self, request):
-        global _GLOBAL_REQUEST_BOX
-        _GLOBAL_REQUEST_BOX.request = request
-        return self.get_response(request)
+        prev_request = get_request()
+        set_request(request)
+        try:
+            return self.get_response(request)
+        finally:
+            set_request(prev_request)
+
+
+def set_request(request):
+    global _GLOBAL_REQUEST_BOX
+    _GLOBAL_REQUEST_BOX.request = request
 
 
 def get_request():

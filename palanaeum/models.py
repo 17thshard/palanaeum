@@ -147,13 +147,13 @@ class Content(models.Model):
         if user.is_staff:
             return True
 
-        if self.is_visible and self.is_approved:
+        if not self.is_visible:
+            return False
+
+        if self.is_approved:
             return True
 
-        if not self.is_approved:
-            return self.created_by == user
-
-        return False
+        return user.is_authenticated and self.created_by == user
 
     def visible(self) -> bool:
         request = get_request()
@@ -841,6 +841,7 @@ class ImageSource(Content, Source):
         verbose_name_plural = _('image_sources')
         ordering = ('event', 'name', 'pk')
 
+    objects = models.Manager()
     all_visible = ApprovedVisibleManager()
 
     CONTENT_TYPE = 'image'
@@ -935,6 +936,7 @@ class AudioSource(Source, Content):
         verbose_name = _('audio_source')
         verbose_name_plural = _('audio_sources')
 
+    objects = models.Manager()
     all_visible = ApprovedVisibleManager()
 
     WAITING = 0

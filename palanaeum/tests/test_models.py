@@ -191,13 +191,7 @@ class VisibleManagersAndContentTests(TestCase):
             self.e_vis_app.save()
         self.assertEqual(self.e_vis_app.modified_by, self.other_user)
 
-    @unittest.expectedFailure
     def test_content_visible_for_hidden_unapproved_entry_respects_is_visible(self):
-        """
-        Bug in palanaeum/models.py:137-147 — Content.visible_for checks
-        `if not self.is_approved: return self.created_by == user` before
-        checking `self.is_visible`, returning True for hidden items created by `user`.
-        """
         self.assertFalse(self.e_hid_unapp.visible_for(self.creator))
 
     def test_created_by_html_variants(self):

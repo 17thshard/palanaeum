@@ -194,13 +194,7 @@ class MiddlewareTests(TestCase):
         mw(req)
         self.assertIs(observed["request"], req)
 
-    @unittest.expectedFailure
     def test_global_request_keeper_clears_request_after_response(self):
-        """
-        Bug in palanaeum/middleware.py:42-45 — GlobalRequestKeeper.__call__ stores
-        the request in _GLOBAL_REQUEST_BOX.request but never clears it after
-        get_response(request) returns, leaking thread-local state across requests.
-        """
         req = self.factory.get("/")
         req.user = UserFactory()
         mw = middleware.GlobalRequestKeeper(lambda _r: HttpResponse("ok"))

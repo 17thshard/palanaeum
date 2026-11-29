@@ -541,16 +541,7 @@ class SourcesSnippetsAndUploadsTests(TestCase):
         self.assertFalse(AudioSource.objects.filter(pk=a_rej.pk).exists())
         self.assertFalse(ImageSource.objects.filter(pk=i_rej.pk).exists())
 
-    @unittest.expectedFailure
     def test_edit_hidden_audio_source_returns_403_for_regular_user(self):
-        """
-        Bug in palanaeum/models.py:924 & palanaeum/staff_views.py:259-262 —
-        AudioSource declares `all_visible = ApprovedVisibleManager()` on the
-        subclass while inheriting `objects` from Content, making `all_visible`
-        its default manager. `get_object_or_404(AudioSource, pk=source_id)` in
-        `edit_audio_source` raises 404 before reaching `if not source.visible():
-        raise PermissionDenied` (403).
-        """
         hidden_audio = AudioSourceFactory(event=self.event, is_visible=False)
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(f"/source/audio/{hidden_audio.id}/edit/").status_code, 403)

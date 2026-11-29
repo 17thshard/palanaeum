@@ -75,14 +75,7 @@ class APIRouterViewsTests(TestCase):
         self.assertEqual(self.client.get(f"/api/events/{self.hidden_event.id}/").status_code, 404)
         self.assertEqual(self.client.post("/api/events/", {"name": "New"}).status_code, 405)
 
-    @unittest.expectedFailure
     def test_events_viewset_staff_session_sees_hidden_event(self):
-        """
-        Bug in palanaeum/api/views.py:19 — EventViewSet binds
-        `queryset = Event.all_visible.all()` at module import time when
-        `get_request()` is None (AnonymousUser), pinning the cached anonymous SQL
-        filter so even session-authenticated staff cannot access hidden events.
-        """
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get("/api/events/").json()["count"], 3)
         self.assertEqual(self.client.get(f"/api/events/{self.hidden_event.id}/").status_code, 200)
@@ -111,15 +104,7 @@ class APIRouterViewsTests(TestCase):
         anon_ids = [e["id"] for e in self.client.get("/api/entry/").json()["results"]]
         self.assertEqual(anon_ids, [self.entry_vis.id])
 
-    @unittest.expectedFailure
     def test_entry_viewset_session_visibility_for_contributor_and_staff(self):
-        """
-        Bug in palanaeum/api/views.py:43 — EntryViewSet binds
-        `queryset = Entry.all_visible.all()` at module import time when
-        `get_request()` is None (AnonymousUser), pinning the cached anonymous SQL
-        filter so session-authenticated contributors and staff only see approved
-        visible entries.
-        """
         # Session contributor sees visible unapproved entry too
         self.client.force_login(self.user)
         user_ids = {e["id"] for e in self.client.get("/api/entry/").json()["results"]}
@@ -130,14 +115,7 @@ class APIRouterViewsTests(TestCase):
         staff_ids = {e["id"] for e in self.client.get("/api/entry/").json()["results"]}
         self.assertEqual(staff_ids, {self.entry_vis.id, self.entry_unapp.id, self.entry_hidden.id})
 
-    @unittest.expectedFailure
     def test_entry_viewset_token_authentication_visible_to_visible_manager(self):
-        """
-        Bug in palanaeum/middleware.py:44 & palanaeum/api/views.py:43 —
-        GlobalRequestKeeper captures Django's HttpRequest before DRF runs
-        TokenAuthentication, so `request.user` in VisibleManager stays AnonymousUser
-        for token-authenticated API requests.
-        """
         resp = self.client.get(
             "/api/entry/",
             HTTP_AUTHORIZATION=f"Token {self.staff_token.key}",
