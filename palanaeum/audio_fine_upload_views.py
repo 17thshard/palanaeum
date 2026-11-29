@@ -11,8 +11,10 @@ import string
 
 from django import forms
 from django.conf import settings
+from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import View
 
@@ -92,16 +94,14 @@ def make_response(status=200, content_type='text/plain', content=None):
     return response
 
 
+@method_decorator(csrf_exempt, name='dispatch')
+@method_decorator(login_required(login_url='auth_login'), name='dispatch')
 class UploadView(View):
     """
     View which will handle all upload requests sent by Fine Uploader.
     See: https://docs.djangoproject.com/en/dev/topics/security/#user-uploaded-content-security
     Handles POST and DELETE requests.
     """
-
-    @csrf_exempt
-    def dispatch(self, *args, **kwargs):
-        return super(UploadView, self).dispatch(*args, **kwargs)
 
     def post(self, request, *args, **kwargs):
         """
@@ -203,6 +203,7 @@ def randomize_name(file_name: pathlib.Path) -> pathlib.Path:
 
 
 @csrf_exempt
+@login_required(login_url='auth_login')
 def upload_finished(request):
     """
     Handle the completed upload.

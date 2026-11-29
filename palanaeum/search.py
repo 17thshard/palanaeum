@@ -12,10 +12,24 @@ from django.http.request import QueryDict
 from django.template.loader import render_to_string
 from django.utils.translation import gettext_lazy as _
 
+from palanaeum.middleware import get_request
 from palanaeum.models import Entry, Tag, EntrySearchVector, UserSettings, EntryVersion
 
 SEARCH_CACHE = caches['search']
 SEARCH_CACHE_TTL = 60
+
+
+def _get_visibility_cache_scope() -> str:
+    """
+    Return a cache-key scope matching NewestEntryVersionManager's visibility tiers.
+    """
+    request = get_request()
+    user = getattr(request, 'user', None)
+    if user is not None and user.is_staff:
+        return 'staff'
+    if user is not None and user.is_authenticated:
+        return 'auth'
+    return 'anon'
 
 
 class SearchFilter(abc.ABC):
@@ -126,12 +140,13 @@ class TextSearchFilter(SearchFilter):
 
     def _get_exact_search_results(self) -> defaultdict:
         results = defaultdict(float)
+        scope = _get_visibility_cache_scope()
 
         for token in self.exact_search_tokens:
-            cache_key = "exact_search_text_" + str(hash(token))
+            cache_key = f"exact_search_text_{scope}_{hash(token)}"
             token_results = SEARCH_CACHE.get(cache_key)
 
-            if not token_results:
+            if token_results is None:
                 token_results = {}
                 entries_with_token = EntryVersion.newest.filter(
                     lines__text__icontains=token, entry__searchable=True).values_list('entry_id', flat=True)
@@ -278,11 +293,12 @@ class TagSearchFilter(SearchFilter):
         Every tag gives +1 search rank. Tags are powerful!
         """
         results = defaultdict(int)
-        cache_key = "search_tag_{}"
+        scope = _get_visibility_cache_scope()
         for tag in self.tags:
-            entries_with_tag = SEARCH_CACHE.get(cache_key.format(tag))
+            cache_key = f"search_tag_{scope}_{tag.pk}"
+            entries_with_tag = SEARCH_CACHE.get(cache_key)
 
-            if not entries_with_tag:
+            if entries_with_tag is None:
                 # Tag search on purpose ignores the searchable attribute of entries!
                 # The `newest` managers filter gets joined with tags filter and as a result
                 # gives you the newest versions of entries that have the tag, not the
@@ -296,7 +312,7 @@ class TagSearchFilter(SearchFilter):
 
                 entries_with_tag = list(real_entries_with_tag)
 
-                SEARCH_CACHE.set(cache_key.format(tag), entries_with_tag, SEARCH_CACHE_TTL)
+                SEARCH_CACHE.set(cache_key, entries_with_tag, SEARCH_CACHE_TTL)
 
             for entry_id in entries_with_tag:
                 results[entry_id] += 1

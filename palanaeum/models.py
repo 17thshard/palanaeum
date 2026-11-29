@@ -83,9 +83,18 @@ class VisibleManager(models.Manager):
             return queryset
 
         queryset = queryset.filter(is_visible=True)
+        field_names = {f.name for f in self.model._meta.concrete_fields}
+        if 'event' in field_names:
+            queryset = queryset.filter(event__is_visible=True)
+        elif 'source' in field_names:
+            queryset = queryset.filter(source__is_visible=True, source__event__is_visible=True)
 
         if user.is_anonymous:
             queryset = queryset.filter(is_approved=True)
+            if 'event' in field_names:
+                queryset = queryset.filter(event__is_approved=True)
+            elif 'source' in field_names:
+                queryset = queryset.filter(source__is_approved=True, source__event__is_approved=True)
         elif approved_only:
             queryset = queryset.filter(Q(is_approved=True) | Q(created_by=user))
 
@@ -640,9 +649,14 @@ class NewestEntryVersionManager(models.Manager):
         queryset = super(NewestEntryVersionManager, self).get_queryset()
         if not user.is_staff:
             if user.is_authenticated:
-                queryset = queryset.filter(entry__is_visible=True)
+                queryset = queryset.filter(entry__is_visible=True, entry__event__is_visible=True)
             else:
-                queryset = queryset.filter(entry__is_visible=True, is_approved=True)
+                queryset = queryset.filter(
+                    entry__is_visible=True,
+                    entry__event__is_visible=True,
+                    entry__event__is_approved=True,
+                    is_approved=True,
+                )
         return queryset.order_by('entry_id', '-date', 'id').distinct('entry_id')
 
 

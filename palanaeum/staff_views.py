@@ -240,6 +240,8 @@ def reject_source(request, source_type, pk):
 @login_required(login_url='auth_login')
 def unlink_snippet(request, snippet_id: int):
     snippet = get_object_or_404(Snippet, pk=snippet_id)
+    if not (request.user.is_staff or snippet.created_by == request.user):
+        raise PermissionDenied
     entry_id = snippet.entry.id
     snippet.entry = None
     snippet.save()
@@ -892,6 +894,7 @@ def upload_images_endpoint(request):
     return {'success': True}
 
 
+@login_required(login_url='auth_login')
 @transaction.atomic
 def rename_image_source(request, source_id):
     """
@@ -914,6 +917,7 @@ def rename_image_source(request, source_id):
     return render(request, 'palanaeum/staff/edit_image_name.html', {'image': img, 'form': form})
 
 
+@login_required(login_url='auth_login')
 @transaction.atomic
 def edit_image_source_entry(request, source_id):
     """
@@ -938,6 +942,7 @@ def edit_image_source_entry(request, source_id):
                   {'image': img, 'event_entries': all_event_entries})
 
 
+@login_required(login_url='auth_login')
 @transaction.atomic
 def create_entry_for_image_source(request, source_id):
     """

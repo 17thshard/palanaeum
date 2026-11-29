@@ -233,14 +233,8 @@ class SearchFiltersTests(TestCase):
         f_arch.init_from_get_params(QueryDict("tags=legacy"))
         self.assertEqual(f_arch.get_entry_ids(), frozenset())
 
-    @unittest.expectedFailure
     @override_settings(CACHES=make_LocMem_caches_setting("search-tag-leak"))
     def test_tag_search_cache_isolated_between_contributor_and_anonymous(self):
-        """
-        Bug in palanaeum/search.py:281-299 — TagSearchFilter caches `search_tag_{tag}`
-        without scoping by user/contributor/staff visibility, so contributor queries
-        poison the cache for anonymous users with unapproved entry IDs.
-        """
         caches["search"].clear()
         with set_current_request(self.user):
             f_user = TagSearchFilter()
@@ -248,11 +242,19 @@ class SearchFiltersTests(TestCase):
             user_ids = {eid for eid, _ in f_user.get_entry_ids()}
             self.assertIn(self.e4_unapproved.id, user_ids)
 
+            t_user = TextSearchFilter()
+            t_user.init_from_get_params(QueryDict('query="Survive in Scadrial"'))
+            self.assertIn(self.e4_unapproved.id, {eid for eid, _ in t_user.get_entry_ids()})
+
         with set_current_request(None):
             f_anon = TagSearchFilter()
             f_anon.init_from_get_params(QueryDict("tags=spren"))
             anon_ids = {eid for eid, _ in f_anon.get_entry_ids()}
             self.assertNotIn(self.e4_unapproved.id, anon_ids)
+
+            t_anon = TextSearchFilter()
+            t_anon.init_from_get_params(QueryDict('query="Survive in Scadrial"'))
+            self.assertNotIn(self.e4_unapproved.id, {eid for eid, _ in t_anon.get_entry_ids()})
 
     def test_antitag_search_filter(self):
         f = AntiTagSearchFilter()

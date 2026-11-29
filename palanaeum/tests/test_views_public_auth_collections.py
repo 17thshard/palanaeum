@@ -298,15 +298,15 @@ class FeedsAndSitemapTests(TestCase):
         hid_feed = self.client.get(f"/events/{self.hidden_event.id}-hidden/feed/")
         self.assertEqual(hid_feed.status_code, 403)
 
-    @unittest.expectedFailure
     def test_recent_entries_feed_excludes_entries_from_hidden_events(self):
-        """
-        Bug in palanaeum/feeds.py:41 & palanaeum/models.py:85 — VisibleManager
-        only checks Entry.is_visible without filtering `event__is_visible=True`,
-        so RecentEntriesFeed exposes entries from hidden events.
-        """
         recent_resp = self.client.get("/recent/feed/")
         self.assertNotIn("Secret", recent_resp.content.decode())
+
+        # /recent/ modes should also exclude entries from hidden events for non-staff
+        for mode in ("created", "modified", "recorded"):
+            page_resp = self.client.get("/recent/", {"mode": mode})
+            self.assertEqual(page_resp.status_code, 200)
+            self.assertNotIn("Secret", page_resp.content.decode())
 
     def test_sitemap_xml(self):
         EventFactory(name="Mid Event", date=date.today() - timedelta(days=45))

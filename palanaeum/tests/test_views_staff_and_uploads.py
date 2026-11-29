@@ -694,21 +694,23 @@ class SourcesSnippetsAndUploadsTests(TestCase):
         self.assertEqual(self.client.post(f"/source/audio/{audio.id}/delete/").status_code, 302)
         self.assertFalse(AudioSource.objects.filter(pk=audio.id).exists())
 
-    @unittest.expectedFailure
     def test_unlink_snippet_denies_unrelated_regular_user(self):
-        """
-        Bug in palanaeum/staff_views.py:240-251 — unlink_snippet only checks
-        `@login_required`, allowing any non-staff user who did not create the snippet
-        to unlink it from its entry.
-        """
         audio = AudioSourceFactory(event=self.event)
         entry = EntryFactory(event=self.event)
         snip = SnippetFactory(source=audio, entry=entry, created_by=self.user)
+
         self.client.force_login(self.other_user)
         resp = self.client.get(f"/snippet/{snip.id}/unlink/")
         self.assertEqual(resp.status_code, 403)
         snip.refresh_from_db()
         self.assertEqual(snip.entry, entry)
+
+        # Creator can unlink their own snippet
+        self.client.force_login(self.user)
+        creator_resp = self.client.get(f"/snippet/{snip.id}/unlink/")
+        self.assertEqual(creator_resp.status_code, 302)
+        snip.refresh_from_db()
+        self.assertIsNone(snip.entry)
 
     def test_get_url_text(self):
         URLSourceFactory(url="https://known.example.com/a", text="Known Title")
@@ -792,18 +794,25 @@ class SourcesSnippetsAndUploadsTests(TestCase):
         self.client.post(f"/source/image/{img.id}/delete/")
         self.assertFalse(ImageSource.objects.filter(pk=img.id).exists())
 
-    @unittest.expectedFailure
     def test_image_management_views_require_authentication(self):
-        """
-        Bug in palanaeum/staff_views.py:896,918,942 — rename_image_source,
-        edit_image_source_entry, and create_entry_for_image_source lack
-        @login_required/@staff_member_required decorators, allowing anonymous access
-        (and crashing with ValueError on create_entry_for_image_source).
-        """
         img = ImageSourceFactory(event=self.event)
         self.assertEqual(self.client.get(f"/source/image/{img.id}/rename/").status_code, 302)
         self.assertEqual(self.client.get(f"/source/image/{img.id}/assign_entry/").status_code, 302)
         self.assertEqual(self.client.get(f"/source/image/{img.id}/create_entry/").status_code, 302)
+
+        # Any logged-in user can use these image management views
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(f"/source/image/{img.id}/rename/").status_code, 200)
+        self.assertRedirects(
+            self.client.get(f"/source/image/{img.id}/assign_entry/"),
+            reverse("create_entry_for_image_source", kwargs={"source_id": img.id}),
+            fetch_redirect_response=False,
+        )
+        create_resp = self.client.get(f"/source/image/{img.id}/create_entry/")
+        self.assertEqual(create_resp.status_code, 302)
+        img.refresh_from_db()
+        self.assertIsNotNone(img.entry)
+        self.assertEqual(img.entry.created_by, self.user)
 
     def test_audio_fine_uploader_single_chunk_multichunk_and_delete(self):
         self.client.force_login(self.user)
@@ -914,13 +923,7 @@ class SourcesSnippetsAndUploadsTests(TestCase):
         missing_fin_req.user = self.user
         self.assertEqual(upload_finished(missing_fin_req).status_code, 404)
 
-    @unittest.expectedFailure
     def test_audio_fine_uploader_requires_authentication(self):
-        """
-        Bug in palanaeum/audio_fine_upload_views.py:95,232 — UploadView is
-        @csrf_exempt without @login_required, so an anonymous POST passes validation
-        and crashes in upload_finished() assigning AnonymousUser to AudioSource.created_by.
-        """
         resp = self.client.post(
             "/source/upload",
             {
@@ -931,3 +934,27 @@ class SourcesSnippetsAndUploadsTests(TestCase):
             },
         )
         self.assertIn(resp.status_code, (302, 401, 403))
+
+        del_resp = self.client.delete("/source/upload/anon-uuid")
+        self.assertIn(del_resp.status_code, (302, 401, 403))
+
+        # Logged-in non-staff user can still upload via Fine Uploader (CSRF-exempt)
+        csrf_client = self.client_class(enforce_csrf_checks=True)
+        csrf_client.force_login(self.user)
+        with (
+            mock.patch("palanaeum.tasks.transcode_source.delay"),
+            mock.patch("palanaeum.models.subprocess.run") as mock_ffprobe,
+        ):
+            mock_ffprobe.return_value = subprocess.CompletedProcess(
+                args=["ffprobe"], returncode=0, stdout=b"12.0\n"
+            )
+            ok_resp = csrf_client.post(
+                "/source/upload",
+                {
+                    "eventId": self.event.id,
+                    "qquuid": "auth-csrf-uuid",
+                    "qqfilename": "auth.mp3",
+                    "qqfile": SimpleUploadedFile("auth.mp3", b"bytes", content_type="audio/mpeg"),
+                },
+            )
+        self.assertEqual(ok_resp.status_code, 200)
