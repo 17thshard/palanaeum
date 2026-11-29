@@ -5,7 +5,7 @@ import logging
 from django.http import HttpResponse
 
 
-class AjaxException(BaseException):
+class AjaxException(Exception):
     """
     This exception should be raised in views decorated with json_response decorator.
     If a view raises this exception, the decorator will create a JSON response of following format:
@@ -13,7 +13,7 @@ class AjaxException(BaseException):
     exception constructor.
     """
     def __init__(self, msg):
-        super(AjaxException).__init__()
+        super().__init__(msg)
         self.msg = msg
 
 

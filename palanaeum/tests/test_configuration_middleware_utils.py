@@ -258,13 +258,7 @@ class DecoratorsTests(SimpleTestCase):
         self.assertEqual(plain_resp.status_code, 200)
         self.assertEqual(plain_resp.content, b"raw")
 
-    @unittest.expectedFailure
     def test_ajax_exception_inherits_exception_and_sets_args(self):
-        """
-        Bug in palanaeum/decorators.py:8-17 — AjaxException inherits from
-        BaseException instead of Exception and calls super(AjaxException).__init__()
-        instead of super().__init__(msg).
-        """
         err = AjaxException("boom")
         self.assertIsInstance(err, Exception)
         self.assertEqual(str(err), "boom")

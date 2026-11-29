@@ -326,13 +326,7 @@ class TagAndTaggableTests(TestCase):
             self.assertEqual(event.tags_to_edit_string(), "delta, gamma")
             self.assertFalse(Tag.objects.filter(name="beta").exists())
 
-    @unittest.expectedFailure
     def test_taggable_remove_tag_noop_does_not_create_orphan_tag(self):
-        """
-        Bug in palanaeum/models.py:319-328 — Taggable.remove_tag calls
-        Tag.get_tag(tag) before checking membership, which creates a brand new
-        unused Tag row when called by staff for a non-attached tag name.
-        """
         event = EventFactory()
         with set_current_request(self.staff):
             event.remove_tag("nonexistent-orphan")
@@ -368,23 +362,13 @@ class EventModelTests(TestCase):
         self.assertTrue(self.e_mid_1 < self.e_mid_2)
         self.assertFalse(self.e_mid_2 < self.e_mid_1)
 
-    @unittest.expectedFailure
     def test_lt_older_date_returns_false(self):
-        """
-        Bug in palanaeum/models.py:369-374 — Event.__lt__ falls through to
-        `return self.name < other.name` even when `self.date < other.date`,
-        making `e_old < e_new` and `e_new < e_old` both True.
-        """
         self.assertFalse(self.e_old < self.e_new)
 
-    @unittest.expectedFailure
     def test_lt_handles_none_date(self):
-        """
-        Bug in palanaeum/models.py:372 — Event.__lt__ compares `self.date > other.date`
-        directly without handling nullable `date=None`, raising TypeError.
-        """
         e_none = EventFactory(name="Undated", date=None)
-        _ = e_none < self.e_old
+        self.assertFalse(e_none < self.e_old)
+        self.assertTrue(self.e_old < e_none)
 
     def test_prev_and_next_urls_including_same_date_tiebreak_and_visibility(self):
         self.assertIsNone(self.e_old.get_prev_url())
@@ -446,13 +430,7 @@ class EntrySearchVectorVersionLineTests(TestCase):
         second.set_order_last()
         self.assertEqual(second.order, 1)
 
-    @unittest.expectedFailure
     def test_unsaved_entry_last_version_returns_none(self):
-        """
-        Bug in palanaeum/models.py:454-457 — Entry.last_version accesses
-        `self.versions.last()` without guarding `if self.id is None:`, raising
-        ValueError on unsaved Entry instances.
-        """
         unsaved = Entry(event=self.event)
         self.assertIsNone(unsaved.last_version)
 
@@ -750,13 +728,7 @@ class SourceCollectionAndMiscModelTests(TestCase):
         self.assertFalse(snip_file.exists())
         self.assertFalse(Snippet.objects.filter(source_id=audio.pk).exists())
 
-    @unittest.expectedFailure
     def test_audio_source_editable_without_request_returns_false(self):
-        """
-        Bug in palanaeum/models.py:986-988 — AudioSource.editable calls
-        `request.user.is_authenticated` without checking `if request is None`,
-        raising AttributeError outside an HTTP request.
-        """
         audio = AudioSourceFactory(event=self.event)
         self.assertFalse(audio.editable())
 

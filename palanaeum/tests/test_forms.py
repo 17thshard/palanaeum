@@ -169,13 +169,7 @@ class EventAndModelFormTests(TestCase):
             event = form.save()
             self.assertEqual(set(event.tags.values_list("name", flat=True)), {"cosmere", "stormlight"})
 
-    @unittest.expectedFailure
     def test_event_form_without_request_does_not_crash(self):
-        """
-        Bug in palanaeum/forms.py:119-120 — EventForm.__init__ reads
-        `get_request().user.is_staff` without checking if `get_request()` is None,
-        raising AttributeError when instantiated outside a request context.
-        """
         EventForm()
 
     def test_image_rename_related_site_collection_and_help_page_forms(self):

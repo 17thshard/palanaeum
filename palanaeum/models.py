@@ -256,13 +256,17 @@ class Tag(models.Model):
     TAG_SANITIZER = re.compile(r"[^A-Za-z0-9'\-_\s]")
 
     @staticmethod
-    def get_tag(name: str):
-        if not name:
-            return None
+    def _normalize_name(name: str) -> str:
         name = name.strip().lower()
         name = Tag.TAG_SANITIZER.sub("", name)
         name = " ".join(name.split())
-        name = name[:Tag.NAME_LENGTH]
+        return name[:Tag.NAME_LENGTH]
+
+    @staticmethod
+    def get_tag(name: str):
+        if not name:
+            return None
+        name = Tag._normalize_name(name)
         try:
             return Tag.objects.get(name__iexact=name)
         except Tag.DoesNotExist:
@@ -334,9 +338,17 @@ class Taggable(models.Model):
         """
         Remove a tag from the set. If the tag is not part of the set, do nothing.
         """
-        tag_obj = Tag.get_tag(tag)
-        if not self.tags.filter(pk=tag_obj.id).exists():
-            return
+        if isinstance(tag, Tag):
+            tag_obj = tag
+            if not self.tags.filter(pk=tag_obj.id).exists():
+                return
+        else:
+            if not tag:
+                return
+            name = Tag._normalize_name(tag)
+            tag_obj = self.tags.filter(name__iexact=name).first()
+            if tag_obj is None:
+                return
         self.tags.remove(tag_obj)
         self.save()
         Tag.clean_unused()
@@ -383,8 +395,12 @@ class Event(Taggable, Content):
     def __lt__(self, other):
         if type(other) != type(self):
             return NotImplemented
-        if self.date > other.date:
-            return True
+        if self.date != other.date:
+            if self.date is None:
+                return False
+            if other.date is None:
+                return True
+            return self.date > other.date
         return self.name < other.name
 
     def __hash__(self):
@@ -468,6 +484,8 @@ class Entry(TimeStampedModel, Content):
     def last_version(self):
         if self.prefetched and self.prefetched_last_version is not None:
             return self.prefetched_last_version
+        if self.id is None:
+            return None
         return self.versions.last()
 
     def _get_opt_version_value(self, value_name):
@@ -1006,7 +1024,7 @@ class AudioSource(Source, Content):
 
     def editable(self):
         request = get_request()
-        return request.user.is_authenticated
+        return bool(request and hasattr(request, 'user') and request.user.is_authenticated)
 
     def delete(self, using=None, keep_parents=False):
         if self.transcoded_file:
@@ -1076,7 +1094,7 @@ class Snippet(Content):
 
     def editable(self):
         request = get_request()
-        if request.user.is_staff or request.user == self.created_by:
+        if request and hasattr(request, 'user') and (request.user.is_staff or request.user == self.created_by):
             return True
         return False
 

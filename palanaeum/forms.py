@@ -117,7 +117,7 @@ class EventForm(ModelForm):
         super(EventForm, self).__init__(*args, **kwargs)
         self.original_date = self.instance.date
         request = get_request()
-        if request.user.is_staff:
+        if request and hasattr(request, 'user') and request.user.is_staff:
             self.fields['tags'].widget.attrs['data-tags'] = 'true'
 
     def save(self, commit=True):
