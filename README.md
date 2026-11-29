@@ -131,7 +131,7 @@ Palanaeum uses Django's built-in test runner configured via `TEST_RUNNER = "pala
 Using the local virtual environment:
 
 ```bash
-# Run the full test suite (205 tests)
+# Run the full test suite (203 tests)
 .venv/bin/python manage.py test
 
 # Verbose output
@@ -151,8 +151,6 @@ Or inside the Docker `web` container:
 ```bash
 docker compose exec web python manage.py test
 ```
-
-> **Note on `@unittest.expectedFailure`:** Tests covering known pre-existing application bugs assert the intended behavior and are marked with `@unittest.expectedFailure` (currently `38` of `205` tests, so the suite reports `OK (expected failures=38)`). Fixing one of those bugs will immediately report an `unexpected success` so the marker can be removed.
 
 ---
 
