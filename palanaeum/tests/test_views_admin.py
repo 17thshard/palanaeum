@@ -278,13 +278,7 @@ class AdminViewsTests(TestCase):
         )
         self.assertEqual(Link.objects.count(), 0)
 
-    @unittest.expectedFailure
     def test_navbar_save_sublink_without_preceding_dropdown_returns_error(self):
-        """
-        Bug in palanaeum/admin_views.py:169,198 — navbar_save initializes
-        `currentDropdown = None` and calls `currentDropdown.links.add(link)` when
-        a `sublink` appears before any `dropdown`, raising AttributeError (500).
-        """
         self.client.force_login(self.superuser)
         resp = self.client.post(
             "/admin/navbar_save/",

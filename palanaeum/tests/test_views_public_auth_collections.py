@@ -233,13 +233,7 @@ class RecentSearchTagsAndTodoViewsTests(TestCase):
         self.assertNotIn("UnapprovedRecording", body)
         self.assertNotIn("HiddenEvRec", body)
 
-    @unittest.expectedFailure
     def test_untranscribed_snippets_handles_event_with_none_date(self):
-        """
-        Bug in palanaeum/views.py:557 — untranscribed_snippets sorts sources by
-        `source_count[0].event.date`, raising TypeError if an event has `date=None`
-        alongside another event with a date.
-        """
         undated_event = EventFactory(name="Undated", date=None)
         s1 = AudioSourceFactory(event=self.event, is_approved=True)
         s2 = AudioSourceFactory(event=undated_event, is_approved=True)
@@ -312,12 +306,7 @@ class FeedsAndSitemapTests(TestCase):
         self.assertTrue(all(loc.startswith("https://") for loc in locs))
         self.assertFalse(any(self.hidden_event.get_absolute_url() in loc for loc in locs))
 
-    @unittest.expectedFailure
     def test_sitemap_handles_event_with_none_date(self):
-        """
-        Bug in palanaeum/sitemaps.py:32,45 — EventSitemap.changefreq and priority
-        subtract/compare `obj.date` without guarding against nullable `date=None`.
-        """
         EventFactory(name="Undated Sitemap Event", date=None)
         resp = self.client.get("/sitemap.xml")
         self.assertEqual(resp.status_code, 200)
@@ -505,13 +494,7 @@ class CollectionsViewsTests(TestCase):
         self.assertEqual(su_resp.status_code, 200)
         self.assertIn("viewing a private collection as superuser", su_resp.content.decode())
 
-    @unittest.expectedFailure
     def test_show_collection_with_hidden_entry_skips_inaccessible_entries(self):
-        """
-        Bug in palanaeum/views.py:295-297 — show_collection queries all
-        `collection.entries` IDs and indexes `entries[eid]` after `Entry.prefetch_entries`,
-        raising KeyError if any entry in the collection is hidden from the viewer.
-        """
         hidden_entry = EntryFactory(event=self.event, is_visible=False, is_approved=True)
         self.pub_coll.entries.add(hidden_entry)
         resp = self.client.get(f"/collections/{self.pub_coll.id}/")

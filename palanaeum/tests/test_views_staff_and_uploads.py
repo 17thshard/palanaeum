@@ -303,13 +303,7 @@ class StaffEventAndEntryManagementTests(TestCase):
         self.assertEqual(rem_resp.status_code, 302)
         self.assertFalse(Entry.objects.filter(pk=pending_entry.pk).exists())
 
-    @unittest.expectedFailure
     def test_move_entry_to_empty_event_succeeds(self):
-        """
-        Bug in palanaeum/staff_views.py:107 — move_entry computes
-        `Entry.objects.filter(event=new_event).order_by('-order').first().order + 1`,
-        raising AttributeError when the destination event has no entries yet.
-        """
         entry = EntryFactory(event=self.event)
         empty_target = EventFactory(name="Empty Destination")
         self.client.force_login(self.staff)
@@ -369,13 +363,7 @@ class VisibilitySortingStaffCPHelpTests(TestCase):
             data = json.loads(self.client.post("/hide_show_resource/", bad_payload).content)
             self.assertFalse(data["success"])
 
-    @unittest.expectedFailure
     def test_hide_show_resource_non_integer_id_returns_ajax_error(self):
-        """
-        Bug in palanaeum/staff_views.py:163,167 — hide_show_resource catches
-        TypeError around `int(request.POST['id'])` instead of ValueError, so a
-        non-integer string raises an unhandled ValueError (HTTP 500).
-        """
         self.client.force_login(self.staff)
         resp = self.client.post(
             "/hide_show_resource/",
@@ -493,13 +481,7 @@ class VisibilitySortingStaffCPHelpTests(TestCase):
         self.assertFalse(HelpPage.objects.filter(pk=hp.pk).exists())
         self.assertEqual(self.client.get("/staff/help/missing/delete/").status_code, 404)
 
-    @unittest.expectedFailure
     def test_edit_help_page_invalid_post_returns_http_response(self):
-        """
-        Bug in palanaeum/staff_views.py:1152-1164 — edit_help_page ends the
-        `if request.method == 'POST':` block with bare `return` (`None`) when
-        `form.is_valid()` is False, raising ValueError.
-        """
         self.client.force_login(self.staff)
         resp = self.client.post("/staff/help/guide/edit/", {"title": "", "text": ""})
         self.assertEqual(resp.status_code, 200)

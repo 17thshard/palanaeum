@@ -164,35 +164,46 @@ def navbar_edit(request):
 @json_response
 @user_passes_test(lambda u: u.is_superuser)
 def navbar_save(request):
+    items = []
+    has_dropdown = False
+    for i in range(int(request.POST['count'])):
+        item_type = request.POST[f'{i}-type']
+        if item_type == 'dropdown':
+            has_dropdown = True
+        elif item_type == 'sublink' and not has_dropdown:
+            raise AjaxException('A sublink must follow a dropdown.')
+        items.append((
+            item_type,
+            request.POST[f'{i}-label'],
+            request.POST[f'{i}-url'],
+            request.POST[f'{i}-icon'],
+        ))
+
     NavbarItem.objects.all().delete()
     Link.objects.all().delete()
     currentDropdown = None
-    for i in range(int(request.POST['count'])):
-        type = request.POST[f'{i}-type']
-        label = request.POST[f'{i}-label']
-        url = request.POST[f'{i}-url']
-        icon_class = request.POST[f'{i}-icon']
-        if type == 'link':
+    for item_type, label, url, icon_class in items:
+        if item_type == 'link':
             NavbarItem(
-                position = NavbarItem.objects.count(),
-                label = label,
-                url = url,
-                icon_class = icon_class,
-                single_link = True,
+                position=NavbarItem.objects.count(),
+                label=label,
+                url=url,
+                icon_class=icon_class,
+                single_link=True,
             ).save()
-        elif type == 'dropdown':
+        elif item_type == 'dropdown':
             currentDropdown = NavbarItem(
-                position = NavbarItem.objects.count(),
-                label = label,
-                icon_class = icon_class,
-                single_link = False,
+                position=NavbarItem.objects.count(),
+                label=label,
+                icon_class=icon_class,
+                single_link=False,
             )
             currentDropdown.save()
-        elif type == 'sublink':
+        elif item_type == 'sublink':
             link = Link(
-                label = label,
-                url = url,
-                icon_class = icon_class,
+                label=label,
+                url=url,
+                icon_class=icon_class,
             )
             link.save()
             currentDropdown.links.add(link)

@@ -211,13 +211,7 @@ class VisibleManagersAndContentTests(TestCase):
             "<span class='username'><a href='https://example.org'>creator</a></span>",
         )
 
-    @unittest.expectedFailure
     def test_created_by_html_missing_user_settings_fallback(self):
-        """
-        Bug in palanaeum/models.py:184 — Content.created_by_html calls
-        UserSettings.objects.get(user=author) unconditionally, raising
-        UserSettings.DoesNotExist if the author has no UserSettings row.
-        """
         self.assertEqual(
             self.e_vis_app.created_by_html(),
             "<span class='username'>creator</span>",

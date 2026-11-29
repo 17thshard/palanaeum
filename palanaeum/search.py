@@ -421,7 +421,11 @@ def get_search_results(entries_scores: dict, ordering: str) -> list:
                        EntryVersion.newest.filter(entry_id__in=entries_scores.keys()).
                        values_list('entry_id', 'entry_date')
                        }
-        search_results.sort(key=lambda entry: entry_dates[entry[0]], reverse=ordering == '-date')
+        fallback_date = date.min if ordering == '-date' else date.max
+        search_results.sort(
+            key=lambda entry: entry_dates.get(entry[0]) or fallback_date,
+            reverse=ordering == '-date',
+        )
 
     return search_results
 

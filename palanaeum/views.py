@@ -1,6 +1,7 @@
 import logging
 import time
 from collections import defaultdict
+from datetime import date
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -294,7 +295,7 @@ def show_collection(request, collection_id):
 
     entries_ids = collection.entries.all().values_list('id', flat=True)
     entries = Entry.prefetch_entries(entries_ids)
-    entries = [entries[eid] for eid in entries_ids]
+    entries = [entries[eid] for eid in entries_ids if eid in entries]
 
     return render(request, 'palanaeum/collections/collection.html',
                   {'entries': entries, 'collection': collection,
@@ -554,6 +555,6 @@ def untranscribed_snippets(request):
         sources[snippet.source] += 1
 
     sources = [(source, count) for source, count in sources.items()]
-    sources.sort(key=lambda source_count: source_count[0].event.date)
+    sources.sort(key=lambda source_count: (source_count[0].event.date is None, source_count[0].event.date or date.max))
 
     return render(request, 'palanaeum/waiting_for_transcription.html', {'sources': sources})

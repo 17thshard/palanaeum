@@ -91,6 +91,19 @@ def transcode_source(audio_source_id: int):
     return
 
 
+def _resolve_snippet_path(snippet_file: str) -> pathlib.Path:
+    path = pathlib.Path(snippet_file)
+    if path.is_absolute() or path.exists():
+        return path
+    base_candidate = pathlib.Path(settings.BASE_DIR) / path
+    if base_candidate.exists():
+        return base_candidate
+    media_prefix = settings.MEDIA_URL.strip('/')
+    if media_prefix and path.parts and path.parts[0] == media_prefix:
+        return pathlib.Path(settings.MEDIA_ROOT).joinpath(*path.parts[1:])
+    return base_candidate
+
+
 @app.task(ignore_result=True)
 def create_snippet(snippet_id: int):
     """
@@ -111,13 +124,14 @@ def create_snippet(snippet_id: int):
         match = re.match('^(\d+)_(\d+)\.mp3$', filename)
         beginning = int(match.group(1))
         length = int(match.group(2))
-        if snippet.beginning == beginning and snippet.length == length and pathlib.Path(snippet.file).exists():
+        existing_path = _resolve_snippet_path(snippet.file)
+        if snippet.beginning == beginning and snippet.length == length and existing_path.exists():
             logger.info("Snippet %s has already an OK file.", snippet_id)
             return
 
     # Recreate a snippet that's matching parameters.
     if snippet.file:
-        os.unlink(snippet.file)
+        os.unlink(_resolve_snippet_path(snippet.file))
         snippet.file = ''
         snippet.save()
 
@@ -129,7 +143,10 @@ def create_snippet(snippet_id: int):
     subprocess.run(["ffmpeg", "-y", "-ss", str(snippet.beginning), "-i", str(snippet.source.file.path),
                     "-t", str(snippet.length), str(new_path)],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-    snippet.file = str(new_path.relative_to(settings.BASE_DIR))
+    try:
+        snippet.file = str(new_path.relative_to(settings.BASE_DIR))
+    except ValueError:
+        snippet.file = str(pathlib.Path(settings.MEDIA_URL.strip('/'), new_path.relative_to(settings.MEDIA_ROOT)))
     snippet.save()
     logger.info("Snippet {} file created.".format(snippet_id))
     return
@@ -171,7 +188,7 @@ def mute_snippet(snippet_id: int):
     os.chmod(new_file.name, 0o644)
     shutil.move(new_file.name, str(file_path))
     if snippet.file:
-        os.unlink(os.path.join(settings.BASE_DIR, snippet.file))
+        os.unlink(_resolve_snippet_path(snippet.file))
         snippet.file = None
         snippet.save()
     logger.info("File %s got muted in %d - %d", file_path, snippet.beginning, snippet.ending)

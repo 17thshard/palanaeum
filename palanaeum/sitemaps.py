@@ -29,6 +29,8 @@ class EventSitemap(Sitemap):
     @staticmethod
     def changefreq(obj):
         assert (isinstance(obj, Event))
+        if obj.date is None:
+            return 'yearly'
         diff = timezone.now().date() - obj.date
 
         if diff < timedelta(days=30):
@@ -42,6 +44,8 @@ class EventSitemap(Sitemap):
     def priority(obj):
         assert (isinstance(obj, Event))
         events_count = Event.all_visible.count()
+        if not events_count or obj.date is None:
+            return 0.0
         older_events = Event.all_visible.filter(date__lt=obj.date).count()
 
         return older_events / events_count

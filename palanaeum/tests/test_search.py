@@ -328,14 +328,7 @@ class SearchFiltersTests(TestCase):
         _, _, page_oob = paginate_search_results(make_req("page=999"), ordered)
         self.assertEqual(page_oob.number, 2)
 
-    @unittest.expectedFailure
     def test_get_search_results_date_ordering_entry_without_version(self):
-        """
-        Bug in palanaeum/search.py:403-408 — get_search_results looks up
-        `entry_dates[entry[0]]` from EntryVersion.newest without handling entries
-        that have no EntryVersion (such as empty entries returned by AntiTagSearchFilter),
-        raising KeyError.
-        """
         empty_entry = EntryFactory(event=self.event, is_visible=True, is_approved=True)
         with set_current_request(self.staff):
             f = AntiTagSearchFilter()

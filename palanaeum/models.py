@@ -190,9 +190,12 @@ class Content(models.Model):
         author = self.created_by
         if author is None:
             return ""
-        author_settings = UserSettings.objects.get(user=author)
+        try:
+            author_settings = UserSettings.objects.get(user=author)
+        except UserSettings.DoesNotExist:
+            author_settings = None
 
-        if author_settings.website:
+        if author_settings and author_settings.website:
             return "<span class='username'><a href='{}'>{}</a></span>".format(author_settings.website, author.username)
         return "<span class='username'>{}</span>".format(author.username)
 

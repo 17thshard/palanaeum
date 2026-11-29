@@ -104,7 +104,8 @@ def move_entry(request, entry_id):
 
     if request.method == 'POST':
         new_event = get_object_or_404(Event, pk=request.POST['event_id'])
-        entry.order = Entry.objects.filter(event=new_event).order_by('-order').first().order + 1
+        last_entry = Entry.objects.filter(event=new_event).order_by('-order').first()
+        entry.order = last_entry.order + 1 if last_entry is not None else 0
         entry.event = new_event
         entry.save()
         messages.success(request, _("Entry moved successfully."))
@@ -164,7 +165,7 @@ def hide_show_resource(request):
         mode = request.POST['mode']
     except KeyError:
         raise AjaxException('Missing required POST parameter (class, mode and id are required).')
-    except TypeError:
+    except (TypeError, ValueError):
         raise AjaxException('The id parameter must contain an integer.')
     except AssertionError:
         raise AjaxException('Invalid class.')
@@ -1172,8 +1173,8 @@ def edit_help_page(request, path):
             new_page.save()
             messages.success(request, _("Help page has been updated."))
             return redirect('help_page', path=path)
-        return
-    form = HelpPageForm(instance=page)
+    else:
+        form = HelpPageForm(instance=page)
 
     return render(request, 'palanaeum/staff/help_edit_form.html', {'form': form})
 

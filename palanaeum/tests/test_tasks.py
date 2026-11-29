@@ -266,15 +266,9 @@ class SnippetTasksTests(TestCase):
         self.assertEqual(cmd[:6], ["ffmpeg", "-y", "-ss", "5", "-i", self.source.transcoded_file.path])
         self.assertEqual(cmd[6:8], ["-t", "12"])
 
-    @unittest.expectedFailure
     @mock.patch("palanaeum.tasks.subprocess.run")
     @mock.patch("palanaeum.tasks.time.sleep")
     def test_create_snippet_media_root_outside_base_dir_fails(self, _mock_sleep, mock_run):
-        """
-        Bug in palanaeum/tasks.py:132 — create_snippet computes
-        `new_path.relative_to(settings.BASE_DIR)` unconditionally, raising
-        ValueError whenever MEDIA_ROOT is located outside BASE_DIR.
-        """
         snippet = SnippetFactory(source=self.source, beginning=1, length=2, file="")
         mock_run.side_effect = lambda cmd, **_kw: pathlib.Path(cmd[-1]).write_bytes(b"cut")
         create_snippet(snippet.pk)
