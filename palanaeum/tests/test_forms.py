@@ -153,13 +153,7 @@ class EventAndModelFormTests(TestCase):
             msgs = [str(m) for m in get_messages(req)]
             self.assertTrue(any("update entry dates" in m.lower() for m in msgs))
 
-    @unittest.expectedFailure
     def test_event_form_save_multiple_tags_strips_whitespace_around_quotes(self):
-        """
-        Bug in palanaeum/forms.py:130-131 — EventForm.save splits `cleaned_data['tags'][1:-1]`
-        on ',' and strips quotes without first stripping spaces, leaving a leading quote
-        on every tag after the first (e.g. " 'stormlight'" -> "'stormlight").
-        """
         with set_current_request(self.staff) as req:
             req.session = {}
             req._messages = FallbackStorage(req)

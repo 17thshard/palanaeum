@@ -14,10 +14,10 @@
         {% include 'palanaeum/elements/messages.html' %}
         <p>{% trans 'Are you sure you want to delete this related site from the system?' %}</p>
         <p>{{ related_site }}</p>
-        <form action="{% url 'remove_event' related_site.id %}" method="post">
+        <form action="{% url 'admin_related_site_delete' related_site.id %}" method="post">
             {% csrf_token %}
             <input type="submit" class="w3-red w3-btn" value="{% trans 'Yes' %}">
-            <a href="{% url 'view_event_no_title' event.id %}" class="button1 w3-btn">{% trans 'No' %}</a>
+            <a href="{% url 'admin_related_sites' %}" class="button1 w3-btn">{% trans 'No' %}</a>
         </form>
     </div>
 {% endblock %}

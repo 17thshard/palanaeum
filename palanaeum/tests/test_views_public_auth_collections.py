@@ -122,14 +122,8 @@ class IndexHelpAndEventViewsTests(TestCase):
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get(url).status_code, 200)
 
-    @unittest.expectedFailure
     @override_settings(CACHES=make_LocMem_caches_setting("view-event-cache"))
     def test_view_event_anonymous_cache_invalidates_after_event_update(self):
-        """
-        Bug in palanaeum/views.py:163 — view_event checks
-        `if cache_timestamp <= event.modified_date:` (inverted comparison),
-        causing stale cached anonymous HTML to be returned forever once cached.
-        """
         caches["default"].clear()
         event = EventFactory(name="Cached Event", review_state="APPROVED")
         EntryFactory(event=event, is_approved=True)

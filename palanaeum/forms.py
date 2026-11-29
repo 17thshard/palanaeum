@@ -126,10 +126,11 @@ class EventForm(ModelForm):
             # FIXME: This doesn't work any more, as entry dates are stored in EntryVersion objects now.
             # Entry.objects.filter(event=self.instance, date=self.original_date).update(date=self.cleaned_data['date'])
         super(EventForm, self).save()
-        tags = self.cleaned_data['tags'][1:-1]  # No [] at ends
-        tags = tags.split(',')  # Separate tags
-        tags = [str(tag).strip("'\"") for tag in tags]
-        self.instance.update_tags(", ".join(tags))
+        raw_tags = self.cleaned_data['tags'].strip()
+        if raw_tags.startswith('[') and raw_tags.endswith(']'):
+            raw_tags = raw_tags[1:-1]
+        tags = [tag.strip().strip("'\"") for tag in raw_tags.split(',') if tag.strip().strip("'\"")]
+        self.instance.update_tags(tags)
         return self.instance
 
 

@@ -160,7 +160,7 @@ def view_event(request, event_id):
         cached_response = cache.get(anonymous_user_cache)
         if cached_response is not None:
             cached_response, cache_timestamp = cached_response
-            if cache_timestamp <= event.modified_date:
+            if cache_timestamp is not None and event.modified_date is not None and cache_timestamp >= event.modified_date:
                 return cached_response
 
     entry_ids = Entry.all_visible.filter(event=event).values_list('id', flat=True)

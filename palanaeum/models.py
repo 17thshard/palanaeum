@@ -278,8 +278,10 @@ class Tag(models.Model):
         cached_stats = cache.get('tag_usage_stats')
         if cached_stats and self.pk in cached_stats:
             return cached_stats[self.pk]
-        stats = Tag.objects.annotate(events_count=Count('events'), entries_count=Count('versions__entry_id', distinct=True))\
-            .values_list('id', 'events_count', 'entries_count')
+        stats = Tag.objects.annotate(
+            events_count=Count('events', distinct=True),
+            entries_count=Count('versions__entry_id', distinct=True),
+        ).values_list('id', 'events_count', 'entries_count')
         stats = {s[0]: s[1] + s[2] for s in stats}
         cache.set('tag_usage_stats', stats)
         return stats.get(self.id, 0)

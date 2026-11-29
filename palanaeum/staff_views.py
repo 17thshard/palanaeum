@@ -1052,9 +1052,15 @@ def reorder_entries_by_creation_date(request, event_id):
     # FIXME: Make it a POST only view with CSRF protection
     event = get_object_or_404(Event, pk=event_id)
     entries_dict = Entry.objects.filter(event=event).in_bulk()
-    versions = EntryVersion.objects.filter(entry__event=event).only('entry_id', 'date').order_by('-date').distinct('entry_id')
+    versions = sorted(
+        EntryVersion.objects.filter(entry__event=event)
+        .only('entry_id', 'date')
+        .order_by('entry_id', 'date')
+        .distinct('entry_id'),
+        key=lambda ev: (ev.date, ev.entry_id),
+    )
 
-    for i, ev in enumerate(reversed(versions)):
+    for i, ev in enumerate(versions):
         entries_dict[ev.entry_id].order = i
         entries_dict[ev.entry_id].save()
 

@@ -303,13 +303,7 @@ class TagAndTaggableTests(TestCase):
         self.assertTrue(Tag.objects.filter(pk=tag.pk).exists())
         self.assertFalse(Tag.objects.filter(pk=unused.pk).exists())
 
-    @unittest.expectedFailure
     def test_tag_get_usage_count_with_multiple_entry_versions_on_same_entry(self):
-        """
-        Bug in palanaeum/models.py:272-274 — Tag.get_usage_count annotates
-        `Count('events')` without `distinct=True` alongside `Count('versions__entry_id', distinct=True)`,
-        multiplying `events_count` by the number of matching EntryVersions.
-        """
         tag = TagFactory(name="hoid-multi")
         event = EventFactory()
         event.tags.add(tag)

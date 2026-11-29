@@ -187,13 +187,7 @@ class AdminViewsTests(TestCase):
         self.assertEqual(self.client.post("/admin/users/edit/", {"user_id": 999999}).status_code, 404)
         self.assertEqual(self.client.get("/admin/users/edit/").status_code, 405)
 
-    @unittest.expectedFailure
     def test_users_list_defaults_to_first_page(self):
-        """
-        Bug in palanaeum/admin_views.py:77 — users_list calls
-        `paginator.page(request.GET.get('page', 0))`, defaulting to page 0 (EmptyPage),
-        which falls back to `paginator.num_pages` (the last page) instead of page 1.
-        """
         # Create >60 total users so Paginator(users, 50, 10) produces 2 pages.
         for idx in range(65):
             UserFactory(username=f"bulk_user_{idx:02d}")
@@ -237,17 +231,14 @@ class AdminViewsTests(TestCase):
         self.assertFalse(RelatedSite.objects.filter(pk=site.pk).exists())
         self.assertFalse(img_path.exists())
 
-    @unittest.expectedFailure
     def test_related_site_delete_confirmation_get_renders(self):
-        """
-        Bug in palanaeum/templates/palanaeum/admin/delete_related_site_confirm.html:17,20 —
-        the template references `{% url 'view_event_no_title' event.id %}` (with undefined
-        `event`), causing NoReverseMatch on GET, and posts to `remove_event`.
-        """
         site = RelatedSiteFactory()
         self.client.force_login(self.superuser)
         resp = self.client.get(f"/admin/realted_sites/{site.id}/delete/")
         self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        self.assertIn(reverse("admin_related_site_delete", kwargs={"site_id": site.id}), html)
+        self.assertIn(reverse("admin_related_sites"), html)
         site.delete()
 
     def test_navbar_save_and_reset(self):

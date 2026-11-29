@@ -74,7 +74,7 @@ def users_list(request):
 
     paginator = Paginator(users, 50, 10)
     try:
-        page = paginator.page(request.GET.get('page', 0))
+        page = paginator.page(request.GET.get('page', 1))
     except PageNotAnInteger:
         page = paginator.page(1)
     except EmptyPage:

@@ -446,19 +446,17 @@ class VisibilitySortingStaffCPHelpTests(TestCase):
         e3.refresh_from_db()
         self.assertEqual((e2.order, e3.order, e1.order), (0, 1, 2))
 
-    @unittest.expectedFailure
     def test_sort_entries_by_creation_date_works_on_postgres(self):
-        """
-        Bug in palanaeum/staff_views.py:1050-1052 — reorder_entries_by_creation_date
-        queries `.order_by('-date').distinct('entry_id')` and passes the QuerySet to
-        `reversed()`, which raises ProgrammingError in Postgres (`SELECT DISTINCT ON
-        expressions must match initial ORDER BY expressions`).
-        """
-        e1 = EntryFactory(event=self.event, order=0)
-        EntryVersionFactory(entry=e1, is_approved=True)
+        e_newer = EntryFactory(event=self.event, order=0)
+        e_older = EntryFactory(event=self.event, order=1)
+        EntryVersionFactory(entry=e_newer, is_approved=True, date=timezone.now())
+        EntryVersionFactory(entry=e_older, is_approved=True, date=timezone.now() - timedelta(hours=2))
         self.client.force_login(self.staff)
         resp = self.client.get(f"/events/{self.event.id}/sort_entries/creation_date/")
         self.assertEqual(resp.status_code, 302)
+        e_older.refresh_from_db()
+        e_newer.refresh_from_db()
+        self.assertEqual((e_older.order, e_newer.order), (0, 1))
 
     def test_staff_cp_suggestions_and_help_pages(self):
         e_sug = EntryFactory(event=self.event, is_approved=False)
