@@ -196,8 +196,6 @@ python manage.py upload_to_cloud
 PALA_SECRET_KEY=build-only-key python manage.py collectstatic --noinput
 ```
 
-*(Note: `palanaeum/management/commands/fix_bad_uploads.py` is a legacy one-off script without a `BaseCommand` class and should not be invoked via `manage.py`.)*
-
 ---
 
 ## REST API, Feeds & Sitemaps

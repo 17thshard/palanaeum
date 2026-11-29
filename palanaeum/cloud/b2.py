@@ -158,15 +158,27 @@ class B2(CloudBackend):
                     headers['X-Bz-Info-' + key] = self._url_encode(value)
 
             with open(file_path, mode='rb') as up_file:
+                upload_request = None
                 try:
                     upload_request = requests.post(
                         upload_url, data=up_file.read(), headers=headers)
-                except requests.RequestException:
-                    fail_reason = upload_request.json()
-                    logger.warning(
-                        "Failed to upload file %s: status %s, json: %s, %s",
-                        file_path, upload_request.status_code, fail_reason
-                    )
+                    upload_request.raise_for_status()
+                except requests.RequestException as exc:
+                    if upload_request is not None:
+                        try:
+                            fail_reason = upload_request.json()
+                        except ValueError:
+                            fail_reason = {'error': str(exc)}
+                        logger.warning(
+                            "Failed to upload file %s: status %s, json: %s",
+                            file_path, upload_request.status_code, fail_reason
+                        )
+                    else:
+                        fail_reason = {'error': str(exc)}
+                        logger.warning(
+                            "Failed to upload file %s: %s",
+                            file_path, exc
+                        )
                     continue
             logger.info("File %s uploaded.", file_path)
             return upload_request.json()
@@ -433,7 +445,4 @@ class B2(CloudBackend):
 
         Returns a Python unicode string.
         """
-        # Use str() to make sure that the input to unquote is a str, not
-        # unicode, which ensures that the result is a str, which allows
-        # the decoding to work properly.
-        return urllib.parse.unquote_plus(str(s)).decode('utf-8')
+        return urllib.parse.unquote_plus(str(s))

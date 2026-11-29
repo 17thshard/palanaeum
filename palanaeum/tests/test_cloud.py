@@ -85,14 +85,7 @@ class CloudFactoryAndBaseTests(TestCase):
         self.assertEqual(backend.cloud_passwd, "app-secret")
         self.assertEqual(backend.bucket_name, "palanaeum-audio")
 
-    @unittest.expectedFailure
     def test_get_cloud_backend_default_empty_string_returns_none(self):
-        """
-        Bug in palanaeum/configuration.py:26 & palanaeum/cloud/__init__.py:9,104 —
-        `CONFIG_ENTRIES['cloud_backend']` defaults to `''` while `CLOUD_BACKENDS`
-        only maps `'none'` -> None, causing `get_cloud_backend()` to raise KeyError
-        out of the box when no cloud backend is configured.
-        """
         set_config("cloud_backend", "")
         self.assertIsNone(get_cloud_backend())
 
@@ -259,13 +252,7 @@ class B2BackendTests(TestCase):
         B2.test_configuration()
         self.assertEqual(B2._url_encode("a (b) żółć"), "a%20%28b%29%20%C5%BC%C3%B3%C5%82%C4%87")
 
-    @unittest.expectedFailure
     def test_url_decode_returns_decoded_unicode(self):
-        """
-        Bug in palanaeum/cloud/b2.py:439 — B2._url_decode calls `.decode('utf-8')`
-        on the `str` returned by `urllib.parse.unquote_plus`, raising AttributeError
-        in Python 3.
-        """
         self.assertEqual(B2._url_decode("a%20%28b%29%20%C5%BC%C3%B3%C5%82%C4%87"), "a (b) żółć")
 
     def test_upload_file_single_part_and_hash_multi_chunk(self):
@@ -293,14 +280,7 @@ class B2BackendTests(TestCase):
             res = b2.upload_file(tmp_path, extra_params={"Event-Name": "Roshar Con"}, file_name="dir/file (1).wav")
         self.assertEqual(res, {"fileId": "b2-file-1"})
 
-    @unittest.expectedFailure
     def test_upload_file_network_error_raises_upload_failed(self):
-        """
-        Bug in palanaeum/cloud/b2.py:164-169 — When `requests.post` raises
-        `requests.RequestException`, the except handler executes
-        `fail_reason = upload_request.json()` before `upload_request` is assigned,
-        raising UnboundLocalError instead of retrying / raising UploadFailed.
-        """
         b2, _ = self._make_b2(recommended=100_000)
         with tempfile.NamedTemporaryFile(delete=False) as tmp:
             tmp.write(b"small")

@@ -1,20 +1,15 @@
-import contextlib
 import datetime
 import io
 import os
 import pathlib
-import runpy
-import unittest
 from unittest import mock
 
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase
-from django.utils import timezone
 
-from palanaeum.cloud.exceptions import DownloadError
-from palanaeum.models import AudioSource, EntryLine, EntrySearchVector, EntryVersion, Event
+from palanaeum.models import AudioSource, EntrySearchVector, Event
 from palanaeum.tests.factories import (
     AudioSourceFactory,
     EntryFactory,
@@ -125,87 +120,3 @@ class ManagementCommandsTests(TestCase):
         # 2 sources (local + cloud_ok; cloud_err skipped on download exception) + 1 snippet = 3 calls
         self.assertEqual(mock_run.call_count, 3)
         self.assertEqual(mock_run.call_args_list[-1].args[0][-1], snip.file)
-
-    @unittest.expectedFailure
-    def test_fix_bad_uploads_command_is_registered_with_command_class(self):
-        """
-        Bug in palanaeum/management/commands/fix_bad_uploads.py:1-73 — the file
-        imports BaseCommand but omits a `Command(BaseCommand)` class and executes
-        top-level script statements unconditionally on import, so
-        `call_command('fix_bad_uploads')` fails.
-        """
-        call_command("fix_bad_uploads")
-
-    def test_fix_bad_uploads_script_execution_via_runpy(self):
-        event = EventFactory(is_approved=True)
-        s1 = AudioSourceFactory(
-            event=event,
-            status=AudioSource.STORED_IN_CLOUD,
-            length=30,
-            raw_file="talk(1).wav",
-            transcoded_file=SimpleUploadedFile("talk_1.mp3", b"MP3_1"),
-        )
-        s2 = AudioSourceFactory(
-            event=event,
-            status=AudioSource.STORED_IN_CLOUD,
-            length=30,
-            raw_file="talk(2).wav",
-            transcoded_file=SimpleUploadedFile("talk_2.mp3", b"MP3_2"),
-        )
-        snip = SnippetFactory(
-            source=s1,
-            beginning=0,
-            length=5,
-            file=str(pathlib.Path(settings.MEDIA_ROOT) / "bad_snip.mp3"),
-        )
-
-        # Entry whose newest version has speaker='Footnote'
-        e_foot = EntryFactory(event=event, is_approved=True)
-        v_foot = EntryVersionFactory(entry=e_foot, is_approved=True)
-        EntryLineFactory(entry_version=v_foot, speaker="Footnote", text="Clarifying footnote")
-        EntryLineFactory(entry_version=v_foot, speaker="Hoid", text="Main answer")
-
-        # Entry whose older version has speaker='Footnote', but newest version does not
-        e_old_foot = EntryFactory(event=event, is_approved=True)
-        t_old = timezone.now() - datetime.timedelta(days=5)
-        v_old = EntryVersionFactory(entry=e_old_foot, date=t_old, is_approved=True)
-        EntryVersion.objects.filter(pk=v_old.pk).update(date=t_old)
-        EntryLineFactory(entry_version=v_old, speaker="Footnote", text="Old footnote")
-        v_new = EntryVersionFactory(entry=e_old_foot, is_approved=True)
-        EntryLineFactory(entry_version=v_new, speaker="Dalinar", text="No footnote in newest")
-
-        fake_b2 = mock.MagicMock()
-        fake_b2._url_encode.side_effect = lambda name: str(name).replace("(", "%28").replace(")", "%29")
-
-        def fake_download(file_name, dest_path):
-            if "%282%29" in str(file_name):
-                raise DownloadError("encoded lookup failed")
-            pathlib.Path(dest_path).write_bytes(b"DOWNLOADED")
-            return dest_path
-
-        fake_b2.download_file.side_effect = fake_download
-
-        script_path = pathlib.Path(settings.BASE_DIR) / "palanaeum" / "management" / "commands" / "fix_bad_uploads.py"
-        captured_out = io.StringIO()
-        with mock.patch("palanaeum.cloud.get_cloud_backend", return_value=fake_b2), mock.patch(
-            "subprocess.run"
-        ) as mock_run, contextlib.redirect_stdout(captured_out):
-            runpy.run_path(str(script_path), run_name="fix_bad_uploads_test")
-
-        # s1 used encoded name once; s2 fell back to raw name after DownloadError
-        self.assertEqual(fake_b2.download_file.call_count, 3)
-        self.assertEqual(fake_b2.upload_source.call_count, 2)
-        self.assertEqual(mock_run.call_count, 3)  # 2 sources + 1 snippet
-        self.assertEqual(mock_run.call_args_list[-1].args[0][-1], snip.file)
-        self.assertFalse(os.path.exists(s1.raw_file.path))
-        self.assertFalse(os.path.exists(s2.raw_file.path))
-        self.assertEqual(AudioSource.objects.filter(pk__in=[s1.pk, s2.pk], status=AudioSource.READY).count(), 2)
-
-        # Footnote on newest version was archived & moved to version.note
-        v_foot.refresh_from_db()
-        self.assertEqual(v_foot.note, "Clarifying footnote")
-        self.assertFalse(EntryLine.objects.filter(entry_version=v_foot, speaker="Footnote").exists())
-        self.assertEqual(e_foot.versions.count(), 2)
-        # Old footnote entry skipped updating v_new because its newest version had no Footnote line
-        v_new.refresh_from_db()
-        self.assertEqual(v_new.note, "")

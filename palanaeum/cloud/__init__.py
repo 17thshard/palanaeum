@@ -101,7 +101,7 @@ def get_cloud_backend() -> CloudBackend:
     If there is no cloud backend configured, None is returned.
     """
     backend_name = get_config('cloud_backend')
-    if CLOUD_BACKENDS[backend_name] is None:
+    if not backend_name or CLOUD_BACKENDS[backend_name] is None:
         return None
     package, class_name = CLOUD_BACKENDS[backend_name].rsplit('.', maxsplit=1)
     backend_class = getattr(importlib.import_module(package), class_name)
