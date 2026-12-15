@@ -855,7 +855,35 @@ class Source:
         return ''
 
 
-class ImageSource(Content, Source):
+class CloudBackedFileMixin:
+    """
+    Mixin for models with a primary FileField/ImageField backed up to cloud storage.
+    Clears `cloud_status` whenever the tracked file field changes on an existing row.
+    """
+    CLOUD_FILE_FIELD = None
+
+    def _reset_cloud_status_if_file_changed(self, kwargs: dict) -> None:
+        field_name = self.CLOUD_FILE_FIELD
+        update_fields = kwargs.get('update_fields')
+        if not (field_name and self.pk and (update_fields is None or field_name in update_fields)):
+            return
+
+        field_file = getattr(self, field_name)
+        file_changed = bool(field_file) and not getattr(field_file, '_committed', True)
+        if not file_changed:
+            old_value = type(self).objects.filter(pk=self.pk).values_list(field_name, flat=True).first()
+            file_changed = old_value is not None and old_value != (field_file.name or '')
+        if file_changed:
+            self.cloud_status = {}
+            if update_fields is not None:
+                kwargs['update_fields'] = set(update_fields) | {'cloud_status'}
+
+    def save(self, *args, **kwargs):
+        self._reset_cloud_status_if_file_changed(kwargs)
+        super().save(*args, **kwargs)
+
+
+class ImageSource(CloudBackedFileMixin, Content, Source):
     """
     An image that is a source for an entry.
     """
@@ -868,10 +896,12 @@ class ImageSource(Content, Source):
     all_visible = ApprovedVisibleManager()
 
     CONTENT_TYPE = 'image'
+    CLOUD_FILE_FIELD = 'file'
     event = models.ForeignKey(Event, related_name='image_sources', on_delete=models.PROTECT)
     entry = models.ForeignKey(Entry, null=True, related_name='image_sources', on_delete=models.SET_NULL)
     file = models.ImageField(max_length=200)
     name = models.CharField(max_length=250)
+    cloud_status = models.JSONField(default=dict, blank=True)
 
     def __str__(self):
         return "<ImageSource({}/{}): {} ({})>".format(self.event_id, self.id, str(self.file), self.name)
@@ -894,6 +924,7 @@ class ImageSource(Content, Source):
                 save_file.write(chunk)
 
         self.file = str(save_path.relative_to(settings.MEDIA_ROOT))
+        self.cloud_status = {}
         return
 
     def delete(self, using=None, keep_parents=False):
@@ -1133,9 +1164,10 @@ class ConfigEntry(models.Model):
     """
     key = models.CharField(max_length=50, unique=True)
     value = models.TextField()
+    cloud_status = models.JSONField(default=dict, blank=True)
 
 
-class RelatedSite(models.Model):
+class RelatedSite(CloudBackedFileMixin, models.Model):
     """
     This models represents link to other sites that are showed on the index page.
     """
@@ -1144,11 +1176,13 @@ class RelatedSite(models.Model):
         verbose_name = _('related site')
         verbose_name_plural = _('related sites')
 
+    CLOUD_FILE_FIELD = 'image'
     name = models.CharField(max_length=128, verbose_name=_('Site name'))
     url = models.URLField(verbose_name=_('Site URL address'))
     image = models.ImageField(verbose_name=_('Site logo'), help_text=_('Site logo should be 34x34 pixels big.'),
                               upload_to='related_sites')
     order = models.IntegerField(default=0)
+    cloud_status = models.JSONField(default=dict, blank=True)
 
     def __repr__(self):
         return "{} ({})".format(self.name, self.url)

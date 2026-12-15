@@ -647,6 +647,48 @@ class SourceCollectionAndMiscModelTests(TestCase):
         self.assertFalse(first_path.exists())
         img2.delete()
 
+    def test_image_source_and_related_site_cloud_status_invalidation(self):
+        img = ImageSource(event=self.event, name="Original")
+        img.save_uploaded_file(make_uploaded_image(name="orig.png"))
+        img.save()
+        img.cloud_status = {"fileId": "img-fid-1"}
+        img.save(update_fields=["cloud_status"])
+
+        # Renaming preserves cloud_status
+        img.name = "Renamed"
+        img.save()
+        img.refresh_from_db()
+        self.assertEqual(img.cloud_status, {"fileId": "img-fid-1"})
+
+        # Replacing file via save_uploaded_file clears cloud_status
+        img.save_uploaded_file(make_uploaded_image(name="replacement.png"))
+        img.save()
+        img.refresh_from_db()
+        self.assertEqual(img.cloud_status, {})
+
+        # Direct file change with update_fields=['file'] also clears cloud_status
+        img.cloud_status = {"fileId": "img-fid-2"}
+        img.save(update_fields=["cloud_status"])
+        img.file = "sources/manual_other.png"
+        img.save(update_fields=["file"])
+        img.refresh_from_db()
+        self.assertEqual(img.cloud_status, {})
+
+        # RelatedSite: editing metadata preserves cloud_status; replacing image clears it
+        site = RelatedSiteFactory(name="Coppermind", url="https://coppermind.net/")
+        site.cloud_status = {"fileId": "site-fid-1"}
+        site.save(update_fields=["cloud_status"])
+
+        site.name = "Coppermind Wiki"
+        site.save()
+        site.refresh_from_db()
+        self.assertEqual(site.cloud_status, {"fileId": "site-fid-1"})
+
+        site.image = make_uploaded_image(name="new_site_logo.png")
+        site.save(update_fields=["image"])
+        site.refresh_from_db()
+        self.assertEqual(site.cloud_status, {})
+
     def test_url_source_get_or_create_clean_and_remove_unused(self):
         u1 = URLSource.get_or_create("https://example.com/1", "<b>Label</b><script>x</script>")
         self.assertEqual(u1.text, "Label")

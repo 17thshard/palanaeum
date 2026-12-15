@@ -10,14 +10,15 @@ import tempfile
 import time
 import zipfile
 
+import requests
 from django.conf import settings
 from django.core import management
 
 from palanaeum.celery import app
 from palanaeum.cloud import get_cloud_backend
 from palanaeum.cloud.exceptions import PalanaeumCloudError
-from palanaeum.configuration import get_config
-from palanaeum.models import AudioSource, Snippet
+from palanaeum.configuration import get_config, get_file_config_keys
+from palanaeum.models import AudioSource, ConfigEntry, ImageSource, RelatedSite, Snippet
 
 logger = logging.getLogger('palanaeum.celery')
 
@@ -221,26 +222,71 @@ def backup_palanaeum():
             logger.info("{} created.".format(backup_path))
 
 
+def _upload_items_to_cloud(items, upload_fn, label: str, on_success=None, format_item=str):
+    for item in items:
+        item_desc = format_item(item)
+        try:
+            logger.info("Uploading %s %s to cloud.", label, item_desc)
+            upload_fn(item)
+            logger.info("Uploading %s %s finished.", label, item_desc)
+            if on_success is not None:
+                on_success(item)
+        except (PalanaeumCloudError, FileNotFoundError, requests.RequestException):
+            logger.exception("An error occurred while uploading %s %s", label, item_desc)
+
+
+def _cleanup_audio_raw_file(source: AudioSource):
+    if not get_config('audio_keep_original_file'):
+        os.unlink(source.raw_file.path)
+        logger.info("File %s deleted.", source.raw_file.path)
+
+
 @app.task(ignore_result=True)
 def upload_new_sources_to_cloud():
     """
-    Looks for new audio sources that are already transcoded and sends them to cloud.
-    Could also delete their original file from local drive, depending on configuration.
+    Looks for new or updated primary (non-derivative) artifacts — approved audio and
+    image sources, related site logos, and uploaded site config files (logo/favicons) —
+    and sends them to cloud storage.
+    For audio sources, could also delete their original file from local drive depending
+    on configuration. Derivative files (transcoded audio, snippets, thumbnails) are skipped.
     """
     cloud = get_cloud_backend()
 
     if cloud is None:
         return
 
-    sources_to_upload = AudioSource.objects.filter(status=AudioSource.READY, is_approved=True)
+    upload_batches = (
+        (
+            AudioSource.objects.filter(status=AudioSource.READY, is_approved=True).select_related('event'),
+            cloud.upload_source,
+            "audio source",
+            _cleanup_audio_raw_file,
+            str,
+        ),
+        (
+            ImageSource.objects.filter(is_approved=True, cloud_status={}).exclude(file='').select_related('event'),
+            cloud.upload_source,
+            "image source",
+            None,
+            str,
+        ),
+        (
+            RelatedSite.objects.filter(cloud_status={}).exclude(image=''),
+            cloud.upload_artifact,
+            "related site image",
+            None,
+            repr,
+        ),
+        (
+            ConfigEntry.objects.filter(key__in=get_file_config_keys(), cloud_status={})
+            .exclude(value='')
+            .exclude(value='None'),
+            cloud.upload_artifact,
+            "config file",
+            None,
+            lambda entry: f"{entry.key} ({entry.value})",
+        ),
+    )
 
-    for source in sources_to_upload:
-        try:
-            logger.info("Uploading source %s to cloud.", source)
-            cloud.upload_source(source)
-            logger.info("Uploading source %s finished.", source)
-            if not get_config('audio_keep_original_file'):
-                os.unlink(source.raw_file.path)
-                logger.info("File %s deleted.", source.raw_file.path)
-        except PalanaeumCloudError:
-            logger.exception("An error occurred while uploading source %s", source)
+    for items, upload_fn, label, on_success, format_item in upload_batches:
+        _upload_items_to_cloud(items, upload_fn, label, on_success=on_success, format_item=format_item)

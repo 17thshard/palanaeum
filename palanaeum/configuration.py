@@ -94,10 +94,20 @@ def get_config(key: str):
     return _deserialize_value(key, value)
 
 
+def get_file_config_keys() -> list[str]:
+    return [
+        key for key, (value_type, _default) in CONFIG_ENTRIES.items()
+        if value_type == 'file'
+    ]
+
+
 def set_config(key: str, value):
     from palanaeum.models import ConfigEntry
     value = _serialize_value(key, value)
-    ConfigEntry.objects.update_or_create(key=key, defaults={'value': value})
+    defaults = {'value': value}
+    if CONFIG_ENTRIES.get(key, (None,))[0] == 'file':
+        defaults['cloud_status'] = {}
+    ConfigEntry.objects.update_or_create(key=key, defaults=defaults)
     cache.set(key, value)
     return value
 
@@ -117,6 +127,7 @@ def set_config_file(key: str, file: UploadedFile):
     file_path = os.path.join(settings.CONFIG_UPLOADS, file.name)
     os.makedirs(settings.CONFIG_UPLOADS, exist_ok=True)
     entry.value = os.path.relpath(file_path, settings.MEDIA_ROOT)
+    entry.cloud_status = {}
 
     with open(file_path, mode='wb') as write_file:
         for chunk in file.chunks():

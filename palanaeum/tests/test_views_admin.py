@@ -119,6 +119,35 @@ class AdminViewsTests(TestCase):
         self.assertEqual(configuration.get_config("cloud_backend"), "b2")
         self.assertEqual(configuration.get_config("logo_file"), "/media/config/site_logo.png")
         self.assertEqual(configuration.get_config("favicon16"), "/media/config/fav16.png")
+        # Untouched file config keys are not corrupted with 'None'
+        self.assertEqual(ConfigEntry.objects.get(key="favicon32").value, "")
+
+        # Saving config again without re-uploading files preserves existing files and their cloud_status
+        ConfigEntry.objects.filter(key="logo_file").update(cloud_status={"fileId": "logo-fid"})
+        second_resp = self.client.post(
+            "/admin/config/",
+            {
+                "page_title": "Cosmere Archive v2",
+                "index_hello": "Welcome!",
+                "default_page_length": "30",
+                "google_analytics": "G-TEST123",
+                "approval_message": "Verified",
+                "review_pending_explanation": "Pending.",
+                "review_reviewed_explanation": "Done.",
+                "audio_keep_original_file": "",
+                "audio_quality": "96k",
+                "audio_staff_size_limit": "500",
+                "audio_user_size_limit": "50",
+                "cloud_backend": "b2",
+                "cloud_login": "id1",
+                "cloud_passwd": "pw1",
+                "cloud_b2_bucket_id": "bucket1",
+            },
+        )
+        self.assertEqual(second_resp.status_code, 200)
+        logo_entry = ConfigEntry.objects.get(key="logo_file")
+        self.assertEqual(logo_entry.value, "config/site_logo.png")
+        self.assertEqual(logo_entry.cloud_status, {"fileId": "logo-fid"})
 
         # Reset favicons deletes favicon16..200 ConfigEntry rows
         reset_resp = self.client.get("/admin/config/reset_favicons/")
@@ -211,7 +240,8 @@ class AdminViewsTests(TestCase):
         site = RelatedSite.objects.get(name="Brandon Site")
         img_path = Path(site.image.path)
 
-        # Edit existing
+        # Edit existing without new image preserves cloud_status
+        RelatedSite.objects.filter(pk=site.pk).update(cloud_status={"fileId": "rs-fid"})
         self.assertEqual(self.client.get(f"/admin/realted_sites/{site.id}/").status_code, 200)
         edit_resp = self.client.post(
             f"/admin/realted_sites/{site.id}/",
@@ -224,6 +254,22 @@ class AdminViewsTests(TestCase):
         self.assertRedirects(edit_resp, reverse("admin_related_sites"))
         site.refresh_from_db()
         self.assertEqual(site.name, "Brandon Updated")
+        self.assertEqual(site.cloud_status, {"fileId": "rs-fid"})
+
+        # Uploading a replacement image clears cloud_status so it will be backed up again
+        replace_resp = self.client.post(
+            f"/admin/realted_sites/{site.id}/",
+            {
+                "name": "Brandon Updated",
+                "url": "https://www.brandonsanderson.com/",
+                "order": "2",
+                "image": make_uploaded_image("bs_v2.png"),
+            },
+        )
+        self.assertRedirects(replace_resp, reverse("admin_related_sites"))
+        site.refresh_from_db()
+        self.assertEqual(site.cloud_status, {})
+        img_path = Path(site.image.path)
 
         # POST delete removes site & image file
         del_resp = self.client.post(f"/admin/realted_sites/{site.id}/delete/")

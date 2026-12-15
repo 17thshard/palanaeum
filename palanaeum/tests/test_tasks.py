@@ -11,13 +11,15 @@ import wave
 import zipfile
 from unittest import mock
 
+import requests
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 
+from palanaeum.cloud import CloudBackend
 from palanaeum.cloud.exceptions import PalanaeumCloudError
-from palanaeum.configuration import set_config
-from palanaeum.models import AudioSource
+from palanaeum.configuration import set_config, set_config_file
+from palanaeum.models import AudioSource, ConfigEntry, ImageSource, RelatedSite
 from palanaeum.tasks import (
     backup_palanaeum,
     create_snippet,
@@ -25,7 +27,14 @@ from palanaeum.tasks import (
     transcode_source,
     upload_new_sources_to_cloud,
 )
-from palanaeum.tests.factories import AudioSourceFactory, EventFactory, SnippetFactory
+from palanaeum.tests.base import make_uploaded_image
+from palanaeum.tests.factories import (
+    AudioSourceFactory,
+    EventFactory,
+    ImageSourceFactory,
+    RelatedSiteFactory,
+    SnippetFactory,
+)
 
 
 def _write_silent_wav(path: pathlib.Path, duration_seconds: float = 0.2, sample_rate: int = 8000):
@@ -425,3 +434,161 @@ class BackupAndCloudUploadTaskTests(TestCase):
         set_config("audio_keep_original_file", True)
         upload_new_sources_to_cloud()
         self.assertTrue(os.path.exists(s_keep.raw_file.path))
+
+    @mock.patch("palanaeum.tasks.get_cloud_backend")
+    def test_upload_new_sources_backs_up_images_related_sites_and_config_files(self, mock_backend):
+        class FakeCloudBackend(CloudBackend):
+            def __init__(self):
+                super().__init__("k", "s")
+                self.uploads = []
+                self.fail_names = set()
+
+            @classmethod
+            def test_configuration(cls):
+                return None
+
+            def get_file_info(self, source):
+                return {}
+
+            def upload_file(self, file_path, extra_params=None, file_name=""):
+                if file_name in self.fail_names:
+                    raise requests.ConnectionError("transient failure")
+                self.uploads.append((file_name, extra_params))
+                return {"fileId": f"fid-{len(self.uploads)}", "fileName": file_name}
+
+            def download_file(self, file_name, dest_path):
+                return dest_path
+
+            def get_download_url(self, source):
+                return ""
+
+        cloud = FakeCloudBackend()
+        mock_backend.return_value = cloud
+        set_config("audio_keep_original_file", False)
+
+        # Primary audio + derivative transcoded + derivative snippet
+        audio_ready = AudioSourceFactory(
+            event=self.event,
+            status=AudioSource.READY,
+            is_approved=True,
+            raw_file=SimpleUploadedFile("talk_raw.wav", b"RAW-AUDIO"),
+            transcoded_file=SimpleUploadedFile("talk_transcoded.mp3", b"MP3-DERIVATIVE"),
+        )
+        snip_path = pathlib.Path(settings.MEDIA_ROOT) / "snippets" / str(audio_ready.pk) / "0_10.mp3"
+        snip_path.parent.mkdir(parents=True, exist_ok=True)
+        snip_path.write_bytes(b"SNIP-DERIVATIVE")
+        SnippetFactory(source=audio_ready, file=str(snip_path))
+
+        # ImageSources: approved (eligible), unapproved (skipped), already stored (skipped),
+        # missing file on disk (logged & skipped), and failing network upload (logged & skipped)
+        img_ok = ImageSource(event=self.event, name="Approved Photo", is_approved=True)
+        img_ok.save_uploaded_file(make_uploaded_image(name="approved.png"))
+        img_ok.save()
+
+        img_unapproved = ImageSource(event=self.event, name="Pending Photo", is_approved=False)
+        img_unapproved.save_uploaded_file(make_uploaded_image(name="pending.png"))
+        img_unapproved.save()
+
+        img_stored = ImageSource(
+            event=self.event,
+            name="Already Stored",
+            is_approved=True,
+            cloud_status={"fileId": "existing-img"},
+        )
+        img_stored.save_uploaded_file(make_uploaded_image(name="stored.png"))
+        img_stored.cloud_status = {"fileId": "existing-img"}
+        img_stored.save()
+
+        img_missing = ImageSource(event=self.event, name="Missing Photo", is_approved=True)
+        img_missing.save_uploaded_file(make_uploaded_image(name="missing.png"))
+        img_missing.save()
+        pathlib.Path(img_missing.file.path).unlink()
+
+        img_net_fail = ImageSource(event=self.event, name="Flaky Photo", is_approved=True)
+        img_net_fail.save_uploaded_file(make_uploaded_image(name="flaky.png"))
+        img_net_fail.save()
+        cloud.fail_names.add(img_net_fail.file.name)
+
+        # RelatedSites: fresh (eligible), already stored (skipped), missing file (logged & skipped)
+        site_ok = RelatedSiteFactory(name="Coppermind", url="https://coppermind.net/")
+        site_stored = RelatedSiteFactory(
+            name="Already Backed Up",
+            url="https://17thshard.com/",
+            cloud_status={"fileId": "existing-site"},
+        )
+        site_missing = RelatedSiteFactory(name="Missing Logo", url="https://missing.example.com/")
+        pathlib.Path(site_missing.image.path).unlink()
+
+        # ConfigEntry file uploads: logo + favicon16 (eligible), favicon32 legacy 'None' (skipped),
+        # favicon96 already stored (skipped), favicon120 missing on disk (logged & skipped)
+        set_config_file("logo_file", make_uploaded_image(name="brand_logo.png"))
+        set_config_file("favicon16", make_uploaded_image(name="fav16.png"))
+        ConfigEntry.objects.update_or_create(key="favicon32", defaults={"value": "None", "cloud_status": {}})
+        set_config_file("favicon96", make_uploaded_image(name="fav96.png"))
+        ConfigEntry.objects.filter(key="favicon96").update(cloud_status={"fileId": "existing-fav"})
+        set_config_file("favicon120", make_uploaded_image(name="fav120.png"))
+        (pathlib.Path(settings.MEDIA_ROOT) / "config" / "fav120.png").unlink()
+
+        with self.assertLogs("palanaeum.celery", level="ERROR"):
+            upload_new_sources_to_cloud()
+
+        uploaded_names = [name for name, _headers in cloud.uploads]
+        self.assertEqual(
+            set(uploaded_names),
+            {
+                audio_ready.raw_file.name,
+                img_ok.file.name,
+                site_ok.image.name,
+                "config/brand_logo.png",
+                "config/fav16.png",
+            },
+        )
+        # Derivatives (transcoded audio, snippets) were NEVER uploaded
+        self.assertNotIn(audio_ready.transcoded_file.name, uploaded_names)
+        self.assertFalse(any("snippets" in name for name in uploaded_names))
+
+        # Local files for images, related sites, and config files are preserved even when audio_keep_original_file=False
+        self.assertFalse(os.path.exists(audio_ready.raw_file.path))
+        self.assertTrue(os.path.exists(img_ok.file.path))
+        self.assertTrue(os.path.exists(site_ok.image.path))
+        self.assertTrue((pathlib.Path(settings.MEDIA_ROOT) / "config" / "brand_logo.png").is_file())
+        self.assertTrue((pathlib.Path(settings.MEDIA_ROOT) / "config" / "fav16.png").is_file())
+
+        # DB cloud_status updated for uploaded items, untouched for unapproved/failed
+        audio_ready.refresh_from_db()
+        img_ok.refresh_from_db()
+        img_unapproved.refresh_from_db()
+        img_net_fail.refresh_from_db()
+        site_ok.refresh_from_db()
+        logo_entry = ConfigEntry.objects.get(key="logo_file")
+        fav16_entry = ConfigEntry.objects.get(key="favicon16")
+        self.assertEqual(audio_ready.status, AudioSource.STORED_IN_CLOUD)
+        self.assertTrue(img_ok.cloud_status)
+        self.assertEqual(img_unapproved.cloud_status, {})
+        self.assertEqual(img_net_fail.cloud_status, {})
+        self.assertTrue(site_ok.cloud_status)
+        self.assertTrue(logo_entry.cloud_status)
+        self.assertTrue(fav16_entry.cloud_status)
+
+        # Second run is a no-op for already-backed-up items (once flaky/missing issues are cleared)
+        cloud.uploads.clear()
+        cloud.fail_names.clear()
+        img_missing.delete() if os.path.exists(img_missing.file.path) else ImageSource.objects.filter(pk=img_missing.pk).delete()
+        RelatedSite.objects.filter(pk=site_missing.pk).delete()
+        ConfigEntry.objects.filter(key="favicon120").update(value="")
+
+        # Retry succeeds for previously failed img_net_fail only
+        upload_new_sources_to_cloud()
+        self.assertEqual([name for name, _ in cloud.uploads], [img_net_fail.file.name])
+
+        # Third run after replacing RelatedSite image and logo_file re-uploads only the replaced files
+        cloud.uploads.clear()
+        site_ok.image = make_uploaded_image(name="coppermind_v2.png")
+        site_ok.save()
+        set_config_file("logo_file", make_uploaded_image(name="brand_logo.png"))
+
+        upload_new_sources_to_cloud()
+        self.assertEqual(
+            {name for name, _ in cloud.uploads},
+            {site_ok.image.name, "config/brand_logo.png"},
+        )

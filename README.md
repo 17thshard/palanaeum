@@ -131,7 +131,7 @@ Palanaeum uses Django's built-in test runner configured via `TEST_RUNNER = "pala
 Using the local virtual environment:
 
 ```bash
-# Run the full test suite (203 tests)
+# Run the full test suite (207 tests)
 .venv/bin/python manage.py test
 
 # Verbose output
@@ -186,7 +186,7 @@ python manage.py generate_and_insert_test_events -n 5
 # Create a ZIP backup (dumpdata + media/) in PALA_BACKUP_DIR
 python manage.py backup
 
-# Batch re-transcode audio sources/snippets or upload ready sources to cloud storage
+# Batch re-transcode audio sources/snippets or upload primary artifacts (audio, images, logos, favicons) to cloud storage
 python manage.py transcode_all
 python manage.py upload_to_cloud
 

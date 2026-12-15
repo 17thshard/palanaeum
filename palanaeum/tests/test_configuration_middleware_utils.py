@@ -132,6 +132,18 @@ class ConfigurationTests(TestCase):
         configuration.set_config_file("favicon16", fav)
         self.assertEqual(configuration.get_config("favicon16"), "/media/config/fav16.png")
 
+        # 5. Replacing an already-backed-up config file resets cloud_status (even with same filename)
+        ConfigEntry.objects.filter(key="favicon16").update(cloud_status={"fileId": "fav-old"})
+        configuration.set_config_file("favicon16", make_uploaded_image(name="fav16.png"))
+        self.assertEqual(ConfigEntry.objects.get(key="favicon16").cloud_status, {})
+
+        # 6. get_file_config_keys lists all file-typed configuration keys
+        file_keys = configuration.get_file_config_keys()
+        self.assertIn("logo_file", file_keys)
+        self.assertIn("favicon16", file_keys)
+        self.assertIn("favicon200", file_keys)
+        self.assertNotIn("page_title", file_keys)
+
 
 class MiddlewareTests(TestCase):
     def setUp(self):

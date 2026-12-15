@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import requests
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
@@ -21,9 +22,15 @@ from palanaeum.cloud.exceptions import (
     InvalidSourceError,
     UploadFailed,
 )
-from palanaeum.configuration import set_config
-from palanaeum.models import AudioSource
-from palanaeum.tests.factories import AudioSourceFactory, EventFactory
+from palanaeum.configuration import set_config, set_config_file
+from palanaeum.models import AudioSource, ConfigEntry, ImageSource, RelatedSite
+from palanaeum.tests.base import make_uploaded_image
+from palanaeum.tests.factories import (
+    AudioSourceFactory,
+    EventFactory,
+    ImageSourceFactory,
+    RelatedSiteFactory,
+)
 
 
 def _fake_response(status_code=200, json_data=None, content=b"", url="https://b2.example/"):
@@ -166,6 +173,198 @@ class CloudFactoryAndBaseTests(TestCase):
         with self.assertRaises(FileNotFoundError):
             backend.upload_source(src)
 
+        # Already STORED_IN_CLOUD audio source still no-ops even when local raw_file was deleted
+        src.status = AudioSource.STORED_IN_CLOUD
+        backend.upload_source(src)
+
+        # Empty upload_file response raises UploadFailed
+        src_empty = AudioSourceFactory(
+            event=self.event,
+            status=AudioSource.READY,
+            raw_file=SimpleUploadedFile("empty_resp.wav", b"RAW"),
+        )
+        with mock.patch.object(backend, "upload_file", return_value={}):
+            with self.assertRaises(UploadFailed):
+                backend.upload_source(src_empty)
+        src_empty.refresh_from_db()
+        self.assertEqual(src_empty.status, AudioSource.READY)
+
+        # Unsupported object type raises InvalidSourceError
+        with self.assertRaises(InvalidSourceError):
+            backend.upload_source(self.event)
+        with self.assertRaises(InvalidSourceError):
+            backend.upload_artifact(self.event)
+        with self.assertRaises(InvalidSourceError):
+            backend.download_source(self.event)
+        with self.assertRaises(InvalidSourceError):
+            backend.download_artifact(self.event)
+
+    def test_cloud_backend_image_related_site_and_config_artifacts(self):
+        class DummyBackend(CloudBackend):
+            def __init__(self):
+                super().__init__("u", "p")
+                self.uploaded = []
+                self.downloaded = []
+                self.next_response = {"fileId": "fid-art"}
+
+            @classmethod
+            def test_configuration(cls):
+                return None
+
+            def get_file_info(self, source):
+                return {}
+
+            def upload_file(self, file_path, extra_params=None, file_name=""):
+                self.uploaded.append((file_path, extra_params, file_name))
+                return self.next_response
+
+            def download_file(self, file_name, dest_path):
+                self.downloaded.append((file_name, dest_path))
+                return dest_path
+
+            def get_download_url(self, source):
+                return ""
+
+        backend = DummyBackend()
+
+        # 1. ImageSource upload, idempotency, concurrent edit preservation, download, missing file, empty response
+        img = ImageSource(event=self.event, name="Stage Photo", is_approved=True)
+        img.save_uploaded_file(make_uploaded_image(name="stage.png"))
+        img.save()
+
+        backend.upload_source(img)
+        img.refresh_from_db()
+        self.assertEqual(img.cloud_status, {"fileId": "fid-art"})
+        self.assertEqual(len(backend.uploaded), 1)
+        self.assertEqual(
+            backend.uploaded[0],
+            (
+                img.file.path,
+                {"Event-Id": str(self.event.pk), "Event-Name": "Cloud Con", "Title": "Stage Photo"},
+                img.file.name,
+            ),
+        )
+        # Local file is preserved
+        self.assertTrue(pathlib.Path(img.file.path).is_file())
+
+        # Already stored -> no-op
+        backend.upload_source(img)
+        self.assertEqual(len(backend.uploaded), 1)
+
+        # download_source recreates parent directory if missing
+        img_path = pathlib.Path(img.file.path)
+        img_path.unlink()
+        img_path.parent.rmdir()
+        backend.download_source(img)
+        self.assertTrue(img_path.parent.is_dir())
+        self.assertEqual(backend.downloaded[-1], (img.file.name, img.file.path))
+
+        # Missing file raises FileNotFoundError when unstored
+        img.cloud_status = {}
+        with self.assertRaises(FileNotFoundError):
+            backend.upload_source(img)
+
+        # Empty upload response raises UploadFailed
+        img_empty = ImageSourceFactory(event=self.event, name="Empty Resp", is_approved=True)
+        backend.next_response = {}
+        with self.assertRaises(UploadFailed):
+            backend.upload_artifact(img_empty)
+        img_empty.refresh_from_db()
+        self.assertEqual(img_empty.cloud_status, {})
+        backend.next_response = {"fileId": "fid-art"}
+
+        # 2. RelatedSite upload, idempotency, download, missing file, empty response
+        site = RelatedSiteFactory(name="Coppermind", url="https://coppermind.net/")
+        backend.uploaded.clear()
+        backend.upload_artifact(site)
+        site.refresh_from_db()
+        self.assertEqual(site.cloud_status, {"fileId": "fid-art"})
+        self.assertEqual(
+            backend.uploaded[0],
+            (
+                site.image.path,
+                {"Artifact-Type": "related_site", "Site-Id": str(site.pk), "Site-Name": "Coppermind"},
+                site.image.name,
+            ),
+        )
+        self.assertTrue(pathlib.Path(site.image.path).is_file())
+
+        # Idempotent when already stored
+        backend.upload_artifact(site)
+        self.assertEqual(len(backend.uploaded), 1)
+
+        # download_artifact delegates to download_file
+        backend.download_artifact(site)
+        self.assertEqual(backend.downloaded[-1], (site.image.name, site.image.path))
+
+        # Empty upload response raises UploadFailed
+        site_empty = RelatedSiteFactory(name="Shard", url="https://17thshard.com/")
+        backend.next_response = {}
+        with self.assertRaises(UploadFailed):
+            backend.upload_artifact(site_empty)
+        backend.next_response = {"fileId": "fid-art"}
+
+        # Missing file raises FileNotFoundError
+        pathlib.Path(site_empty.image.path).unlink()
+        with self.assertRaises(FileNotFoundError):
+            backend.upload_artifact(site_empty)
+
+        # 3. ConfigEntry file upload, idempotency, download, validation
+        set_config_file("logo_file", make_uploaded_image(name="site_logo.png"))
+        logo_entry = ConfigEntry.objects.get(key="logo_file")
+        backend.uploaded.clear()
+        backend.upload_artifact(logo_entry)
+        logo_entry.refresh_from_db()
+        self.assertEqual(logo_entry.cloud_status, {"fileId": "fid-art"})
+        expected_logo_path = str((pathlib.Path(settings.MEDIA_ROOT) / "config" / "site_logo.png").resolve())
+        self.assertEqual(
+            backend.uploaded[0],
+            (
+                expected_logo_path,
+                {"Artifact-Type": "config", "Config-Key": "logo_file"},
+                "config/site_logo.png",
+            ),
+        )
+        self.assertTrue(pathlib.Path(expected_logo_path).is_file())
+
+        # Idempotent when already stored
+        backend.upload_artifact(logo_entry)
+        self.assertEqual(len(backend.uploaded), 1)
+
+        # download_artifact for ConfigEntry
+        backend.download_artifact(logo_entry)
+        self.assertEqual(backend.downloaded[-1], ("config/site_logo.png", expected_logo_path))
+
+        # Non-file ConfigEntry rejected
+        title_entry = ConfigEntry.objects.get(key="page_title")
+        with self.assertRaises(InvalidSourceError):
+            backend.upload_artifact(title_entry)
+        with self.assertRaises(InvalidSourceError):
+            backend.download_artifact(title_entry)
+
+        # Path traversal in ConfigEntry rejected
+        bad_entry = ConfigEntry.objects.get(key="favicon16")
+        bad_entry.value = "../../etc/passwd"
+        bad_entry.cloud_status = {}
+        with self.assertRaises(InvalidSourceError):
+            backend.upload_artifact(bad_entry)
+
+        # Empty or legacy 'None' ConfigEntry value raises FileNotFoundError
+        empty_entry = ConfigEntry.objects.get(key="favicon32")
+        empty_entry.value = "None"
+        empty_entry.cloud_status = {}
+        with self.assertRaises(FileNotFoundError):
+            backend.upload_artifact(empty_entry)
+
+        # Empty upload response for ConfigEntry raises UploadFailed
+        set_config_file("favicon96", make_uploaded_image(name="fav96.png"))
+        fav96 = ConfigEntry.objects.get(key="favicon96")
+        backend.next_response = {}
+        with self.assertRaises(UploadFailed):
+            backend.upload_artifact(fav96)
+        fav96.refresh_from_db()
+        self.assertEqual(fav96.cloud_status, {})
+
 
 class B2BackendTests(TestCase):
     def setUp(self):
@@ -251,6 +450,54 @@ class B2BackendTests(TestCase):
         # test_configuration and _url_encode
         B2.test_configuration()
         self.assertEqual(B2._url_encode("a (b) żółć"), "a%20%28b%29%20%C5%BC%C3%B3%C5%82%C4%87")
+
+    def test_b2_get_file_info_and_download_url_for_all_primary_artifacts(self):
+        b2, _ = self._make_b2()
+
+        img = ImageSourceFactory(event=self.event, cloud_status={"fileId": "img-1"})
+        site = RelatedSiteFactory(cloud_status={"fileId": "site-1"})
+        set_config_file("logo_file", make_uploaded_image(name="b2_logo.png"))
+        cfg = ConfigEntry.objects.get(key="logo_file")
+        cfg.cloud_status = {"fileId": "cfg-1"}
+        cfg.save(update_fields=["cloud_status"])
+
+        for artifact, expected_fid, expected_name in [
+            (img, "img-1", img.file.name),
+            (site, "site-1", site.image.name),
+            (cfg, "cfg-1", "config/b2_logo.png"),
+        ]:
+            with mock.patch(
+                "palanaeum.cloud.b2.requests.post",
+                return_value=_fake_response(200, json_data={"fileId": expected_fid}),
+            ) as m_post:
+                info = b2.get_file_info(artifact)
+            self.assertEqual(info["fileId"], expected_fid)
+            self.assertEqual(m_post.call_args.kwargs["json"], {"fileId": expected_fid})
+
+            with mock.patch(
+                "palanaeum.cloud.b2.requests.post",
+                return_value=_fake_response(200, json_data={"authorizationToken": "tok-art"}),
+            ):
+                url = b2.get_download_url(artifact)
+            self.assertEqual(
+                url,
+                f"https://dl.example/file/palanaeum-audio/{expected_name}?Authorization=tok-art",
+            )
+
+        # Unstored artifact raises FileNotStored for get_file_info
+        img_unstored = ImageSourceFactory(event=self.event, cloud_status={})
+        with self.assertRaises(FileNotStored):
+            b2.get_file_info(img_unstored)
+
+        # Empty file / empty config value raises FileNotStored for get_download_url
+        img_no_file = ImageSource.objects.create(event=self.event, name="Empty", file="")
+        with self.assertRaises(FileNotStored):
+            b2.get_download_url(img_no_file)
+        empty_cfg = ConfigEntry.objects.get(key="favicon32")
+        with self.assertRaises(FileNotStored):
+            b2.get_download_url(empty_cfg)
+        with self.assertRaises(InvalidSourceError):
+            b2.get_download_url(ConfigEntry.objects.get(key="page_title"))
 
     def test_url_decode_returns_decoded_unicode(self):
         self.assertEqual(B2._url_decode("a%20%28b%29%20%C5%BC%C3%B3%C5%82%C4%87"), "a (b) żółć")

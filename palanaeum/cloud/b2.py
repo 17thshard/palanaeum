@@ -13,7 +13,6 @@ from palanaeum.cloud import CloudBackend, MAX_PART_FILE_SIZE
 from palanaeum.cloud.exceptions import AuthorizationError, FileNotStored, \
     ConfigurationError, DownloadError, UploadFailed
 from palanaeum.configuration import get_config
-from palanaeum.models import AudioSource
 
 logger = logging.getLogger('palanaeum.cloud.b2')
 
@@ -99,14 +98,14 @@ class B2(CloudBackend):
                 return True
         return False
 
-    def get_file_info(self, audio_source: AudioSource):
+    def get_file_info(self, source):
         """
         Return information stored about the file in B2 by fileId.
         """
         try:
-            file_id = audio_source.cloud_status['fileId']
-        except KeyError:
-            raise FileNotStored("Audio source {} isn't stored in B2.".format(audio_source.id))
+            file_id = source.cloud_status['fileId']
+        except (AttributeError, KeyError, TypeError):
+            raise FileNotStored("{} {} isn't stored in B2.".format(type(source).__name__, getattr(source, 'pk', source)))
 
         return self._api_call('b2_get_file_info', {'fileId': file_id})
 
@@ -377,6 +376,10 @@ class B2(CloudBackend):
         file_hash = hashlib.sha1()
         part_num = 1
 
+        parent = os.path.dirname(dest_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+
         with open(dest_path, mode='wb') as out:
             while True:
 
@@ -411,11 +414,11 @@ class B2(CloudBackend):
 
         return dest_path
 
-    def get_download_url(self, audio_source: AudioSource):
+    def get_download_url(self, source):
         """
-        Return an URL that allows you to download the original audio file.
+        Return an URL that allows you to download the original backed-up file.
         """
-        file_name = self._url_encode(str(audio_source.raw_file))
+        file_name = self._url_encode(self._get_artifact_remote_name(source))
         download_auth_req = self._api_call('b2_get_download_authorization',
                                            {'bucketId': self.bucket_id, 'validDurationInSeconds': 24*60*60,
                                             'fileNamePrefix': self._url_encode(file_name)})

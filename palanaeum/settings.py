@@ -215,7 +215,7 @@ CELERY_BROKER_URL = f"{_REDIS_BASE_URL}/{_REDIS_DB}"
 CELERY_RESULT_BACKEND = f"{_REDIS_BASE_URL}/{_REDIS_DB}"
 CELERY_TASK_TIME_LIMIT = 60 * 60
 CELERY_BEAT_SCHEDULE = {
-    "upload_audio_sources_to_cloud": {
+    "upload_sources_to_cloud": {
         "task": "palanaeum.tasks.upload_new_sources_to_cloud",
         "schedule": timedelta(hours=6),
     }
