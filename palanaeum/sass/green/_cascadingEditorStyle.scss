@@ -23,6 +23,7 @@ $endcapPadding: 4px;
 }
 
 .cascading-editor {
+    overflow-x: auto;
     overflow-y: scroll;
     max-height: 50vh;
 

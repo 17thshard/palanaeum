@@ -4,8 +4,32 @@ $playerHeight: 20px;
 
 .maxWidth {width: 100%;}
 
-#source-title{
+#source-title-holder {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+
+    > a.w3-right {
+        float: none !important;
+        margin-left: auto;
+        order: 10;
+    }
+}
+
+#source-title {
     width: 30%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+@media (max-width: 601px) {
+    #source-title {
+        flex: 1 1 100%;
+        width: 100%;
+    }
 }
 
 #player {
@@ -79,7 +103,8 @@ $playerHeight: 20px;
     }
 
     #add-snippet, #extend-snippet {
-        width: 15%;
+        width: auto;
+        min-width: 15%;
         padding: 1em;
         border-radius: 10px;
         border-width: 0;

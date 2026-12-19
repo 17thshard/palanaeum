@@ -486,6 +486,44 @@ class VisibilitySortingStaffCPHelpTests(TestCase):
         resp = self.client.post("/staff/help/guide/edit/", {"title": "", "text": ""})
         self.assertEqual(resp.status_code, 200)
 
+    def test_mobile_staff_cp_menu_defaults_to_suggestions_when_pending(self):
+        self.client.force_login(self.staff)
+        staff_index_url = reverse("staff_index")
+        staff_suggestions_url = reverse("staff_suggestions")
+
+        def get_sidenav_html():
+            body = self.client.get("/").content.decode()
+            start = body.index('id="sidenav"')
+            end = body.index("</nav>", start)
+            return body[start:end]
+
+        # With no pending suggestions, mobile Staff CP links to Staff Home
+        sidenav_no_sug = get_sidenav_html()
+        self.assertIn(f'href="{staff_index_url}"', sidenav_no_sug)
+        self.assertNotIn(f'href="{staff_suggestions_url}"', sidenav_no_sug)
+
+        # With pending suggestions, mobile Staff CP defaults to Suggestions (matching desktop)
+        AudioSourceFactory(event=self.event, is_approved=False, file_title="PendingMobileAudio")
+        sidenav_with_sug = get_sidenav_html()
+        self.assertIn(f'href="{staff_suggestions_url}"', sidenav_with_sug)
+        self.assertNotIn(f'href="{staff_index_url}"', sidenav_with_sug)
+
+    def test_audio_source_title_overflow_styles_compiled_for_all_themes(self):
+        css_root = Path(settings.BASE_DIR) / "palanaeum" / "static" / "palanaeum" / "css"
+        for theme in ("blue", "green", "pink"):
+            css = (css_root / theme / "palanaeum.css").read_text()
+            self.assertIn(".content-header h1", css, theme)
+            self.assertIn("article.source h3", css, theme)
+            self.assertIn("#source-title-holder", css, theme)
+            self.assertIn("overflow-x: auto", css, theme)
+
+        long_title = "2026_12_19_" + ("very_long_audio_source_filename_" * 4) + ".mp3"
+        audio = AudioSourceFactory(event=self.event, is_approved=True, file_title=long_title)
+        self.client.force_login(self.staff)
+        delete_resp = self.client.get(f"/source/audio/{audio.id}/delete/")
+        self.assertEqual(delete_resp.status_code, 200)
+        self.assertIn(f'<p class="no-overflow">{long_title}</p>', delete_resp.content.decode())
+
 
 class SourcesSnippetsAndUploadsTests(TestCase):
     def setUp(self):

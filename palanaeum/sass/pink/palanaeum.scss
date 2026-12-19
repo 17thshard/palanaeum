@@ -261,6 +261,22 @@ a.url-icon {
 
 #eventArticle {
   max-width: 100%;
+  min-width: 0;
+}
+
+article.source {
+  display: flow-root;
+  h3 {
+    width: auto;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+}
+
+article.audio-source, article.image-source {
+  padding-top: 26px !important;
+  padding-bottom: 30px !important;
 }
 
 .entry-article {
@@ -525,6 +541,11 @@ h3 {
 .content-header {
   background-color: $header-color;
   color: $text-light;
+  h1 {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
   form, .pagination, .rss-link {
     float: right;
     margin-top: 10px;
@@ -903,6 +924,8 @@ del {
 
 p.todo-item {
   margin-left: 1em;
+  overflow-x: auto;
+  scrollbar-width: thin;
   a {
     border-bottom: 1px solid grey;
   }
