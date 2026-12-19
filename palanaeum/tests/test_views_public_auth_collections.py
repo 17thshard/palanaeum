@@ -138,6 +138,50 @@ class IndexHelpAndEventViewsTests(TestCase):
         resp2 = self.client.get(url)
         self.assertIn("This event is waiting for review", resp2.content.decode())
 
+    def test_entry_edit_button_visible_to_anonymous_and_redirects_to_login(self):
+        self.user.set_password("TestPass123!")
+        self.user.save()
+
+        event = EventFactory(name="Public Event")
+        entry = EntryFactory(event=event, is_approved=True)
+        version = EntryVersionFactory(entry=entry, is_approved=True)
+        EntryLineFactory(entry_version=version, speaker="Brandon", text="Visible cosmere lore")
+        EntrySearchVector(entry=entry).update()
+
+        collection = UsersEntryCollectionFactory(user=self.user, name="Public List", public=True)
+        collection.entries.add(entry)
+
+        edit_url = reverse("edit_entry", kwargs={"entry_id": entry.id})
+        expected_link_attr = f'href="{edit_url}"'
+
+        # Edit link is rendered for anonymous users across all entry listing views
+        for page_url in (
+            f"/events/{event.id}-{slugify(event.name)}/",
+            "/recent/",
+            "/adv_search/?query=cosmere",
+            f"/collections/{collection.id}/",
+        ):
+            resp = self.client.get(page_url)
+            self.assertEqual(resp.status_code, 200, page_url)
+            self.assertIn(expected_link_attr, resp.content.decode(), page_url)
+
+        # Clicking the edit link as an anonymous user redirects to login with ?next=...
+        login_next_url = f"{reverse('auth_login')}?next={edit_url}"
+        edit_resp = self.client.get(edit_url)
+        self.assertRedirects(edit_resp, login_next_url)
+
+        # Signing in via the login form redirects to the entry edit page
+        login_post = self.client.post(
+            login_next_url,
+            {"username": self.user.username, "password": "TestPass123!"},
+        )
+        self.assertRedirects(login_post, edit_url)
+
+        # Authenticated user sees the edit button and can open the edit page directly
+        event_resp = self.client.get(f"/events/{event.id}-{slugify(event.name)}/")
+        self.assertIn(expected_link_attr, event_resp.content.decode())
+        self.assertEqual(self.client.get(edit_url).status_code, 200)
+
 
 class RecentSearchTagsAndTodoViewsTests(TestCase):
     def setUp(self):

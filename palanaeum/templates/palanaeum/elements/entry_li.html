@@ -33,11 +33,9 @@
                     </span>
                 </a>
             {% endif %}
-            {% if entry.editable %}
-                <a href="{% url 'edit_entry' entry.id %}" class="optionelement faded" title="{% trans 'Edit' %}">
-                    <span class="fa fa-pencil"></span>
-                </a>
-            {% endif %}
+            <a href="{% url 'edit_entry' entry.id %}" class="optionelement faded" title="{% trans 'Edit' %}">
+                <span class="fa fa-pencil"></span>
+            </a>
             {% if user.is_staff %}
                 <a href="{% url 'remove_entry' entry.id %}" class="optionelement faded" title="{% trans 'Remove' %}">
                     <span class="fa fa-trash"></span>
