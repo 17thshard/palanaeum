@@ -20,6 +20,15 @@ function EntryEditor(container) {
     this.source_table = $(this.container.find("table.url-sources-edit-table"));
     this.source_template = $(this.container.find(".url-sources-edit-table-row-template"));
     this.add_line_button = this.container.find("button.add-line");
+    this.add_line_top_button = this.container.find("button.add-line-top");
+    let next_id = this.lines_container.find("tr.speaker").length;
+    this.lines_container.find("tr.speaker").each(function() {
+        const existing_id = parseInt($(this).attr("data-line-id"), 10);
+        if (!isNaN(existing_id) && existing_id >= next_id) {
+            next_id = existing_id + 1;
+        }
+    });
+    this.next_line_id = next_id;
     this.save_button = this.container.find("#save-button");
     this.save_and_add_button = this.container.find("#save-and-add-button");
     this.add_source_button = this.container.find("button#add-url-source");
@@ -30,7 +39,10 @@ function EntryEditor(container) {
     this.date_input = this.container.find('#date');
 
     this.add_line_button.click(function () {
-        self.add_line(self);
+        self.add_line(self, false);
+    });
+    this.add_line_top_button.click(function () {
+        self.add_line(self, true);
     });
     this.add_source_button.click(function () {
         self.add_source(self);
@@ -94,9 +106,14 @@ function buildStringLineId(idNum, suffix) {
 
 EntryEditor.prototype = {
     constructor: EntryEditor,
-    add_line: function(self) {
+    update_line_orders: function() {
+        this.lines_container.find("tr.speaker").each(function(index) {
+            $(this).find("input[type='hidden'][name$='-order']").val(index);
+        });
+    },
+    add_line: function(self, prepend) {
         let new_line = self.line_template.clone();
-        const line_id = self.lines_container.find("tr").length / 2;
+        const line_id = self.next_line_id++;
         const speaker_id = buildStringLineId(line_id, "speaker");
         const text_id = buildStringLineId(line_id, "text");
         const order_id = buildStringLineId(line_id, "order");
@@ -109,14 +126,23 @@ EntryEditor.prototype = {
         new_line.find(".text").attr("data-line-id", line_id);
         new_line.find(".text label").prop("for", text_id);
         new_line.find(".text textarea").prop("id", text_id).prop("name", text_id);
-        self.lines_container.append(new_line.html());
+        if (prepend) {
+            self.lines_container.prepend(new_line.html());
+        } else {
+            self.lines_container.append(new_line.html());
+        }
+        self.update_line_orders();
         attach_unsaved_warning();
-        tinymce.init($.extend(self.tinymce_config, { selector: "#" + text_id }));
+        tinymce.init($.extend({}, self.tinymce_config, { selector: "#" + text_id }));
 
         $('#' + speaker_id).focus(); //Focus on Speaker field
-        $('#' + text_id).each(function() {
-            $(this).animate({ scrollTop: $(this).prop("scrollHeight") }, 1000);
-        }); //Scroll down to new field over 1s
+        if (prepend) {
+            self.container.find('#editor-container').animate({ scrollTop: 0 }, 300);
+        } else {
+            $('#' + text_id).each(function() {
+                $(this).animate({ scrollTop: $(this).prop("scrollHeight") }, 1000);
+            }); //Scroll down to new field over 1s
+        }
 
         return false;
     },
@@ -136,6 +162,7 @@ EntryEditor.prototype = {
     },
     save_entry: function(self) {
         tinymce.triggerSave();
+        self.update_line_orders();
         let data = {"entry_id": self.entry_id, "date": self.date_input.val()};
         const form_data = self.container.serializeArray();
         $.each(form_data, function(i, elem) {
@@ -144,12 +171,32 @@ EntryEditor.prototype = {
         data['tags'] = self.tag_input.val();
         $.post(Palanaeum.ENTRY_SAVE, data, function(ret){
             if (ret.success) {
-                let db_id;
+                for (let i = 0; i < ret["deleted_lines"].length; i++) {
+                    const rows = self.container.find("[data-line-id='" + ret["deleted_lines"][i] + "']");
+                    rows.find("textarea").each(function() {
+                        const ed = tinymce.get(this.id);
+                        if (ed) {
+                            ed.remove();
+                        }
+                    });
+                    rows.fadeOut(1000, function () {
+                        $(this).remove();
+                    });
+                }
                 for (let local_id in ret["lines_id_mapping"]) {
                     if (ret["lines_id_mapping"].hasOwnProperty(local_id)) {
-                        db_id = ret["lines_id_mapping"][local_id];
-                        self.container.find("[data-line-id='" + local_id + "']").data("line-id", db_id);
-                        self.container.find("[name='line-" + local_id + "-id']").val(db_id);
+                        const db_id = ret["lines_id_mapping"][local_id];
+                        if (db_id !== null && db_id !== undefined) {
+                            const id_input = self.container.find("[name='line-" + local_id + "-id']");
+                            const speaker_row = id_input.closest("tr.speaker");
+                            speaker_row.add(speaker_row.next("tr.text"))
+                                .attr("data-line-id", db_id)
+                                .data("line-id", db_id);
+                            id_input.val(db_id);
+                            if (db_id >= self.next_line_id) {
+                                self.next_line_id = db_id + 1;
+                            }
+                        }
                     }
                 }
                 $.each(self.source_table.find(".url-sources-edit-table-row"), function (i, elem) {
@@ -161,11 +208,6 @@ EntryEditor.prototype = {
                 self.add_source(self);
                 self.container.data("entry-id", ret["entry_id"]);
                 self.entry_id = ret["entry_id"];
-                for (let i = 0; i < ret["deleted_lines"].length; i++) {
-                    self.container.find("[data-line-id=" + ret["deleted_lines"][i] + "]").fadeOut(1000, function () {
-                        $(this).remove();
-                    });
-                }
                 noty({"type": "success", "text": gettext("Entry successfully saved.")});
                 window.unsaved_changes = false;
                 window.setTimeout(function(){

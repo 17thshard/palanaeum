@@ -47,6 +47,12 @@ input#note {
 	width: 100%;
 }
 
+.cascading-editor-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin: $endcapPadding 0;
+}
+
 .cascading-editor-bottom {
     display: flex;
     justify-content: space-between;

@@ -20,6 +20,9 @@
         {% endfor %}
     </datalist>
     <div id="editor-container" {% if snippets %} class="cascading-editor" {% endif %}>
+        <div class="cascading-editor-actions">
+            <button class="w3-btn button2 add-line-top" type="button">+ {% trans 'Add line at beginning' %}</button>
+        </div>
         <table class="w3-table-all entry-edit-table">
             <tbody class="line-template">
                 <tr class="speaker">

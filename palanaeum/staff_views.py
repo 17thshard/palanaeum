@@ -669,13 +669,13 @@ def _update_lines(request, lines_by_tmp_ids):
 def _delete_lines(lines_by_tmp_ids):
     deleted_lines_ids = []
 
-    for line in lines_by_tmp_ids.values():
+    for tmp_id, line in lines_by_tmp_ids.items():
         if not (line.speaker or line.text):
             if line.id:
                 deleted_lines_ids.append(line.id)
                 line.delete()
             else:
-                deleted_lines_ids.append(line.order)
+                deleted_lines_ids.append(int(tmp_id))
         else:
             line.save()
 

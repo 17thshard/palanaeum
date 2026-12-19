@@ -271,6 +271,11 @@ Things that should eventually get a color:
 input#note {
   width: 100%; }
 
+.cascading-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 4px 0; }
+
 .cascading-editor-bottom {
   display: flex;
   justify-content: space-between;

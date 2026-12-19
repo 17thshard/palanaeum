@@ -220,6 +220,83 @@ class StaffEventAndEntryManagementTests(TestCase):
             non_contrib = json.loads(self.client.post("/entry/save/", {"event_id": self.event.id}).content)
         self.assertFalse(non_contrib["success"])
 
+    def test_prepend_line_at_beginning_and_blank_prepended_line(self):
+        entry = EntryFactory(event=self.event, is_approved=True)
+        version = EntryVersionFactory(entry=entry, is_approved=True, entry_date=self.event.date)
+        l0 = EntryLineFactory(entry_version=version, order=0, speaker="Questioner", text="<p>Original Q</p>")
+        l1 = EntryLineFactory(entry_version=version, order=1, speaker="Brandon", text="<p>Original A</p>")
+
+        self.client.force_login(self.staff)
+        edit_page = self.client.get(f"/entry/{entry.id}/edit/")
+        self.assertEqual(edit_page.status_code, 200)
+        self.assertIn("add-line-top", edit_page.content.decode())
+
+        # Prepend a new line (tmp_id=52, order=0) and shift existing lines to order=1, 2
+        prepend_resp = json.loads(
+            self.client.post(
+                "/entry/save/",
+                {
+                    "entry_id": entry.id,
+                    "date": "2023-04-01",
+                    "line-52-id": "",
+                    "line-52-order": "0",
+                    "line-52-speaker": "Moderator",
+                    "line-52-text": "<p>Intro line</p>",
+                    "line-0-id": l0.id,
+                    "line-0-order": "1",
+                    "line-0-speaker": "Questioner",
+                    "line-0-text": "<p>Original Q</p>",
+                    "line-1-id": l1.id,
+                    "line-1-order": "2",
+                    "line-1-speaker": "Brandon",
+                    "line-1-text": "<p>Original A</p>",
+                },
+            ).content
+        )
+        self.assertTrue(prepend_resp["success"])
+        self.assertEqual(prepend_resp["deleted_lines"], [])
+        saved_lines = list(entry.lines.values_list("order", "speaker", "text"))
+        self.assertEqual(
+            saved_lines,
+            [
+                (0, "Moderator", "<p>Intro line</p>"),
+                (1, "Questioner", "<p>Original Q</p>"),
+                (2, "Brandon", "<p>Original A</p>"),
+            ],
+        )
+
+        # Leaving a prepended unsaved line blank reports its tmp_id (not order 0) in deleted_lines
+        intro_line = entry.lines.get(order=0)
+        blank_prepend = json.loads(
+            self.client.post(
+                "/entry/save/",
+                {
+                    "entry_id": entry.id,
+                    "date": "2023-04-01",
+                    "line-99-id": "",
+                    "line-99-order": "0",
+                    "line-99-speaker": "",
+                    "line-99-text": "",
+                    "line-52-id": intro_line.id,
+                    "line-52-order": "1",
+                    "line-52-speaker": "Moderator",
+                    "line-52-text": "<p>Intro line</p>",
+                    "line-0-id": l0.id,
+                    "line-0-order": "2",
+                    "line-0-speaker": "Questioner",
+                    "line-0-text": "<p>Original Q</p>",
+                    "line-1-id": l1.id,
+                    "line-1-order": "3",
+                    "line-1-speaker": "Brandon",
+                    "line-1-text": "<p>Original A</p>",
+                },
+            ).content
+        )
+        self.assertTrue(blank_prepend["success"])
+        self.assertEqual(blank_prepend["deleted_lines"], [99])
+        self.assertIsNone(blank_prepend["lines_id_mapping"]["99"])
+        self.assertEqual(entry.lines.count(), 3)
+
     def test_entry_history_approve_reject_move_and_remove(self):
         entry = EntryFactory(event=self.event, is_approved=True)
         v1 = EntryVersionFactory(
