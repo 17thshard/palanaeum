@@ -434,6 +434,33 @@ class EntrySearchVectorVersionLineTests(TestCase):
         unsaved = Entry(event=self.event)
         self.assertIsNone(unsaved.last_version)
 
+    def test_entry_reading_default_and_migration_backfill(self):
+        from importlib import import_module
+        from django.apps import apps
+        from django.db import connection
+
+        default_entry = EntryFactory(event=self.event)
+        self.assertTrue(default_entry.searchable)
+        self.assertFalse(default_entry.reading)
+
+        e_searchable_false = EntryFactory(event=self.event, searchable=False, reading=False)
+        e_searchable_true_wrong = EntryFactory(event=self.event, searchable=True, reading=True)
+        e_searchable_false_already = EntryFactory(event=self.event, searchable=False, reading=True)
+
+        migration_mod = import_module("palanaeum.migrations.0021_entry_reading")
+        with connection.schema_editor(atomic=False) as schema_editor:
+            migration_mod.populate_reading_from_searchable(apps, schema_editor)
+
+        default_entry.refresh_from_db()
+        e_searchable_false.refresh_from_db()
+        e_searchable_true_wrong.refresh_from_db()
+        e_searchable_false_already.refresh_from_db()
+
+        self.assertFalse(default_entry.reading)
+        self.assertTrue(e_searchable_false.reading)
+        self.assertFalse(e_searchable_true_wrong.reading)
+        self.assertTrue(e_searchable_false_already.reading)
+
     def test_entry_direct_entry_and_editable(self):
         entry = EntryFactory(event=self.event)
         ver = EntryVersionFactory(

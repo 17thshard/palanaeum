@@ -644,12 +644,12 @@ a.url-icon {
 .hidden-element {
   background-color: #ffe3e3 !important; }
 
-#entries .entry-anchor {
+#entries .entry-anchor, #readings .entry-anchor {
   position: relative;
   top: -50px;
   visibility: hidden;
   display: block; }
-  #entries .entry-anchor:target + .entry-article {
+  #entries .entry-anchor:target + .entry-article, #readings .entry-anchor:target + .entry-article {
     box-shadow: #ff5cc3 0 0 10px inset !important; }
 
 #eventArticle {

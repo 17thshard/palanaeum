@@ -43,6 +43,9 @@
             {% block event-nav %}
                 <nav class="w3-theme-l1 w3-bar w3-card" id="tab-nav">
                     <a href="javascript:void(0)" class="w3-hover-theme w3-theme-action w3-button w3-bar-item" data-tab-name="entries">{% trans 'Entries' %}</a>
+                    {% if readings %}
+                        <a href="javascript:void(0)" class="w3-hover-theme w3-button w3-bar-item" data-tab-name="readings">{% trans 'Readings' %}</a>
+                    {% endif %}
                     <a href="javascript:void(0)" class="w3-hover-theme w3-button w3-bar-item" data-tab-name="sources">{% trans 'Sources' %}</a>
                 </nav>
             {% endblock %}
@@ -56,6 +59,13 @@
                 {% endif %}
 
             </section>
+            {% if readings %}
+                <section id="readings" class="tab w3-animate-opacity" style="display: none;">
+                    {% for entry in readings %}
+                        {% include 'palanaeum/elements/entry_li.html' with number=forloop.counter %}
+                    {% endfor %}
+                </section>
+            {% endif %}
             <section id="sources" class="tab w3-animate-opacity w3-card" style="display: none;">
                 {% if sources %}
                     {% for source in sources %}

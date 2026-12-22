@@ -167,7 +167,9 @@ def view_event(request, event_id):
     entry_ids = Entry.all_visible.filter(event=event).values_list('id', flat=True)
     entries_map = Entry.prefetch_entries(entry_ids, show_unapproved=is_contributor(request))
 
-    entries = sorted(entries_map.values(), key=lambda e: e.order)
+    all_entries = sorted(entries_map.values(), key=lambda e: e.order)
+    entries = [e for e in all_entries if not e.reading]
+    readings = [e for e in all_entries if e.reading]
     sources = list(event.sources_iterator())
 
     approval_msg = get_config('approval_message')
@@ -178,7 +180,8 @@ def view_event(request, event_id):
     else:
         approval_explanation = ''
 
-    response = render(request, 'palanaeum/event.html', {'event': event, 'entries': entries, 'sources': sources,
+    response = render(request, 'palanaeum/event.html', {'event': event, 'entries': entries, 'readings': readings,
+                                                    'sources': sources,
                                                     'approval_msg': approval_msg,
                                                     'review_message': approval_explanation})
 

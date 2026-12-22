@@ -389,6 +389,149 @@ class StaffEventAndEntryManagementTests(TestCase):
         entry.refresh_from_db()
         self.assertEqual(entry.event, empty_target)
 
+    def test_reading_flag_editable_only_by_staff(self):
+        entry = EntryFactory(event=self.event, is_approved=True, reading=True)
+        ver = EntryVersionFactory(entry=entry, is_approved=True, entry_date=self.event.date)
+        l0 = EntryLineFactory(entry_version=ver, order=0, speaker="Brandon", text="<p>Chapter 1</p>")
+
+        # Regular contributor sees reading checkbox as disabled
+        self.client.force_login(self.user)
+        add_body = self.client.get(f"/events/{self.event.id}/add_entry/").content.decode()
+        self.assertIn('name="reading" id="reading"', add_body)
+        self.assertIn('id="reading"  disabled', add_body)
+
+        edit_body = self.client.get(f"/entry/{entry.id}/edit/").content.decode()
+        self.assertIn('name="reading" id="reading" checked="checked" disabled', edit_body)
+
+        # Non-staff cannot set reading=True when creating an entry
+        create_resp = json.loads(
+            self.client.post(
+                "/entry/save/",
+                {
+                    "event_id": self.event.id,
+                    "entry_id": "",
+                    "date": "2023-04-01",
+                    "reading": "on",
+                    "line-0-id": "",
+                    "line-0-order": "0",
+                    "line-0-speaker": "Fan",
+                    "line-0-text": "<p>Not a reading</p>",
+                },
+            ).content
+        )
+        self.assertTrue(create_resp["success"])
+        created_entry = Entry.objects.get(pk=create_resp["entry_id"])
+        self.assertFalse(created_entry.reading)
+
+        # Non-staff cannot clear reading=True when editing an existing reading entry
+        edit_resp = json.loads(
+            self.client.post(
+                "/entry/save/",
+                {
+                    "entry_id": entry.id,
+                    "date": "2023-04-01",
+                    "line-0-id": l0.id,
+                    "line-0-order": "0",
+                    "line-0-speaker": "Brandon",
+                    "line-0-text": "<p>Chapter 1 edited</p>",
+                },
+            ).content
+        )
+        self.assertTrue(edit_resp["success"])
+        entry.refresh_from_db()
+        self.assertTrue(entry.reading)
+
+        # Non-staff cannot enable reading=True on an existing non-reading entry
+        non_reading = EntryFactory(event=self.event, is_approved=True, reading=False)
+        nr_ver = EntryVersionFactory(entry=non_reading, is_approved=True, entry_date=self.event.date)
+        nr_line = EntryLineFactory(entry_version=nr_ver, order=0, speaker="Brandon", text="<p>Q&A</p>")
+        forge_resp = json.loads(
+            self.client.post(
+                "/entry/save/",
+                {
+                    "entry_id": non_reading.id,
+                    "date": "2023-04-01",
+                    "reading": "on",
+                    "line-0-id": nr_line.id,
+                    "line-0-order": "0",
+                    "line-0-speaker": "Brandon",
+                    "line-0-text": "<p>Q&A edited</p>",
+                },
+            ).content
+        )
+        self.assertTrue(forge_resp["success"])
+        non_reading.refresh_from_db()
+        self.assertFalse(non_reading.reading)
+
+        # Staff sees reading checkbox enabled and can set/unset it
+        self.client.force_login(self.staff)
+        staff_edit_body = self.client.get(f"/entry/{entry.id}/edit/").content.decode()
+        self.assertIn('name="reading" id="reading" checked="checked" ', staff_edit_body)
+        self.assertNotIn('id="reading" checked="checked" disabled', staff_edit_body)
+
+        # Staff creates a new entry with reading=True
+        staff_create = json.loads(
+            self.client.post(
+                "/entry/save/",
+                {
+                    "event_id": self.event.id,
+                    "entry_id": "",
+                    "date": "2023-04-01",
+                    "reading": "on",
+                    "searchable": "on",
+                    "line-0-id": "",
+                    "line-0-order": "0",
+                    "line-0-speaker": "Brandon",
+                    "line-0-text": "<p>New reading</p>",
+                },
+            ).content
+        )
+        self.assertTrue(staff_create["success"])
+        staff_reading_entry = Entry.objects.get(pk=staff_create["entry_id"])
+        self.assertTrue(staff_reading_entry.reading)
+        self.assertTrue(staff_reading_entry.searchable)
+
+        # Staff unchecks reading on existing entry
+        l_staff = staff_reading_entry.lines.first()
+        staff_unset = json.loads(
+            self.client.post(
+                "/entry/save/",
+                {
+                    "entry_id": staff_reading_entry.id,
+                    "date": "2023-04-01",
+                    "searchable": "on",
+                    "line-0-id": l_staff.id,
+                    "line-0-order": "0",
+                    "line-0-speaker": "Brandon",
+                    "line-0-text": "<p>No longer reading</p>",
+                },
+            ).content
+        )
+        self.assertTrue(staff_unset["success"])
+        staff_reading_entry.refresh_from_db()
+        self.assertFalse(staff_reading_entry.reading)
+        self.assertTrue(staff_reading_entry.searchable)
+
+        # Staff re-checks reading on existing entry
+        staff_reset = json.loads(
+            self.client.post(
+                "/entry/save/",
+                {
+                    "entry_id": staff_reading_entry.id,
+                    "date": "2023-04-01",
+                    "reading": "on",
+                    "line-0-id": l_staff.id,
+                    "line-0-order": "0",
+                    "line-0-speaker": "Brandon",
+                    "line-0-text": "<p>Back to reading</p>",
+                },
+            ).content
+        )
+        self.assertTrue(staff_reset["success"])
+        staff_reading_entry.refresh_from_db()
+        self.assertTrue(staff_reading_entry.reading)
+        self.assertFalse(staff_reading_entry.searchable)
+
 
 class VisibilitySortingStaffCPHelpTests(TestCase):
     def setUp(self):

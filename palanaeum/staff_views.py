@@ -787,6 +787,7 @@ def save_entry(request):
 
     if request.user.is_staff:
         entry.searchable = bool(request.POST.get('searchable', False))
+        entry.reading = bool(request.POST.get('reading', False))
         entry.save()
 
     date_str = request.POST.get('date', event.date.strftime("%Y-%m-%d"))

@@ -3,8 +3,7 @@ function mini_player_clicked() {
     var audio_player = button.siblings('audio');
 
     if (audio_player.prop('paused')) {
-        var article = button.parents('#entries')
-        var other_buttons = article.find('button.audiocontrol')
+        var other_buttons = $('.mini-player button.audiocontrol')
         other_buttons.each(mini_player_pause)
         audio_player.trigger('play');
         button.removeClass('fa-play').addClass('fa-pause');
