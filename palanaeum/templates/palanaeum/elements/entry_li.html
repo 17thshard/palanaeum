@@ -49,7 +49,7 @@
                     <span class="fa fa-plus"></span> {% trans 'Save' %}
                 </a>
             {% endif %}
-            <a href="{% url 'view_event_no_title' entry.event_id %}#e{{ entry.id }}" class="optionelement faded share-btn">
+            <a href="{% url 'view_entry' entry.id %}" class="optionelement faded share-btn">
                 <span class="fa fa-share-alt"></span><span class="w3-hide-small">  {% trans 'Share' %}</span>
             </a>
             <a href="#{{ entry.id }}" class="copy-btn optionelement faded" data-entry-id="{{ entry.id }}">

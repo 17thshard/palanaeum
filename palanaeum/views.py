@@ -10,10 +10,11 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.db.models import Count, Q
-from django.http import Http404
+from django.http import Http404, HttpResponseForbidden
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
+from django.utils.cache import patch_cache_control, patch_vary_headers
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
@@ -25,6 +26,12 @@ from palanaeum.forms import UserCreationFormWithEmail, UserSettingsForm, \
     EmailChangeForm, SortForm, UsersEntryCollectionForm
 from palanaeum.models import UserSettings, Event, \
     AudioSource, Entry, Tag, ImageSource, RelatedSite, UsersEntryCollection, EntryVersion, Snippet, HelpPage
+from palanaeum.previews import (
+    build_entry_preview_context,
+    get_latest_approved_version,
+    is_entry_publicly_visible,
+    is_preview_bot,
+)
 from palanaeum.search import init_filters, execute_filters, get_search_results, \
     paginate_search_results
 from palanaeum.utils import is_contributor, page_numbers_to_show
@@ -138,10 +145,31 @@ def event_feed_no_slug(request, event_id):
 
 def view_entry(request, entry_id):
     """
-    Redirect user to proper event and entry.
+    Redirect user to proper event and entry, or return link-preview metadata
+    HTML for known link-preview crawlers (e.g. Discordbot).
     """
-    entry = get_object_or_404(Entry, pk=entry_id)
-    return redirect(reverse('view_event', args=(entry.event_id, slugify(entry.event.name))) + '#e{}'.format(entry.id))
+    entry = get_object_or_404(Entry.objects.select_related('event'), pk=entry_id)
+    if entry.event is None:
+        raise Http404
+
+    target_url = (
+        reverse('view_event', args=(entry.event_id, slugify(entry.event.name)))
+        + '#e{}'.format(entry.id)
+    )
+
+    if is_preview_bot(request.META.get('HTTP_USER_AGENT', '')):
+        version = get_latest_approved_version(entry) if is_entry_publicly_visible(entry) else None
+        if version is None:
+            response = HttpResponseForbidden()
+        else:
+            context = build_entry_preview_context(request, entry, version, target_url)
+            response = render(request, 'palanaeum/entry_preview.html', context)
+    else:
+        response = redirect(target_url)
+
+    patch_vary_headers(response, ('User-Agent',))
+    patch_cache_control(response, private=True, no_cache=True)
+    return response
 
 
 def view_event(request, event_id):

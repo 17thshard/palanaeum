@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE }}">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ og_title }} - {{ site_name }}</title>
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="{{ theme_color }}">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="{{ site_name }}">
+    <meta property="og:title" content="{{ og_title }}">
+    <meta property="og:url" content="{{ entry_url }}">
+    {% if og_description %}<meta property="og:description" content="{{ og_description }}">
+    <meta name="description" content="{{ og_description }}">{% endif %}
+    {% if image %}<meta property="og:image" content="{{ image.url }}">
+    {% if image.width %}<meta property="og:image:width" content="{{ image.width }}">{% endif %}
+    {% if image.height %}<meta property="og:image:height" content="{{ image.height }}">{% endif %}
+    {% if image.alt %}<meta property="og:image:alt" content="{{ image.alt }}">{% endif %}{% endif %}
+    <meta name="twitter:card" content="summary">
+    {% if component_embed_script %}{{ component_embed_script }}{% endif %}
+</head>
+<body>
+    <p><a href="{{ target_url }}">{{ og_title }}</a></p>
+    <script>window.location.replace("{{ target_url|escapejs }}");</script>
+</body>
+</html>

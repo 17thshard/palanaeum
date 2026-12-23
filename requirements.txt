@@ -12,6 +12,7 @@ sorl-thumbnail==12.11.0
 django-debug-toolbar==6.2.0
 requests==2.33.0
 lxml==6.1.3
+markdownify==1.2.4 # HTML-to-Markdown/plain-text conversion for entry link previews
 djangorestframework==3.18.2
 django-filter==25.2
 factory_boy==3.3.3
