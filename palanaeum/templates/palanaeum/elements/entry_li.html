@@ -52,7 +52,7 @@
             <a href="{% url 'view_entry' entry.id %}" class="optionelement faded share-btn">
                 <span class="fa fa-share-alt"></span><span class="w3-hide-small">  {% trans 'Share' %}</span>
             </a>
-            <a href="#{{ entry.id }}" class="copy-btn optionelement faded" data-entry-id="{{ entry.id }}">
+            <a href="#e{{ entry.id }}" class="copy-btn optionelement faded" data-entry-id="{{ entry.id }}">
                 <span class="fa fa-copy"></span><span class="w3-hide-small">  {% trans 'Copy' %}</span>
             </a>
             {% if entry.is_suggestion %}
